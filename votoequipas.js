@@ -6,9 +6,21 @@
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const DIA = 86400000;
-const meiaNoite = (iso) => { const [a, m, d] = iso.split('-').map(Number); return new Date(a, m - 1, d).getTime(); };
-const diaDe = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
-const hora = (dia, h, m = 0) => { const d = new Date(dia); d.setHours(h, m, 59 * (m === 59), 0); return d.getTime(); };
+// Horas sempre de Portugal, seja qual for o fuso do telemóvel (Rui, 01/12: um telemóvel noutro fuso abriu o jogo e o prazo
+// saiu uma hora ao lado).
+const TZ = 'Europe/Lisbon';
+const FMT = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const partes = (ts) => Object.fromEntries(FMT.formatToParts(ts).filter((p) => p.type !== 'literal').map((p) => [p.type, Number(p.value)]));
+// Hora de Portugal → instante (acerta o fuso, incluindo a hora de verão).
+function lisboa(a, m, d, h = 0, mi = 0, s = 0) {
+  const alvo = Date.UTC(a, m - 1, d, h, mi, s);
+  let t = alvo;
+  for (let i = 0; i < 2; i++) { const p = partes(t); t += alvo - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second); }
+  return t;
+}
+const diaUTC = (p) => Date.UTC(p.year, p.month - 1, p.day);   // o dia (de Portugal) como número, para comparar
+const diaIso = (iso) => { const [a, m, d] = iso.split('-').map(Number); return Date.UTC(a, m - 1, d); };
+const naHora = (dia, h, mi = 0, s = 0) => { const x = new Date(dia); return lisboa(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate(), h, mi, s); };
 
 // Prazo da votação pela hora a que o jogo foi aberto e o dia do jogo (hora de Portugal, a do telemóvel):
 //  · aberto antes da véspera → véspera às 21:00;
@@ -17,10 +29,10 @@ const hora = (dia, h, m = 0) => { const d = new Date(dia); d.setHours(h, m, 59 *
 //  · aberto depois do dia do jogo → sem votação (prazo = abertura).
 export function prazoVotacao(abertoTs, diaJogo) {
   if (!abertoTs || !diaJogo) return null;
-  const jogo = meiaNoite(diaJogo), vespera = jogo - DIA, aberto = diaDe(abertoTs);
-  if (aberto < vespera) return hora(vespera, 21);
-  if (aberto === vespera) return new Date(abertoTs).getHours() >= 19 ? hora(vespera, 23, 59) : hora(vespera, 21);
-  if (aberto === jogo) return Math.max(hora(jogo, 15), abertoTs + 3600e3);
+  const jogo = diaIso(diaJogo), vespera = jogo - DIA, pa = partes(abertoTs), aberto = diaUTC(pa);
+  if (aberto < vespera) return naHora(vespera, 21);
+  if (aberto === vespera) return pa.hour >= 19 ? naHora(vespera, 23, 59, 59) : naHora(vespera, 21);
+  if (aberto === jogo) return Math.max(naHora(jogo, 15), abertoTs + 3600e3);
   return abertoTs;
 }
 
@@ -72,11 +84,13 @@ export function ligarContagem(el, aoFechar) {
 
 // Cartão da votação (Início e 🛡 Moderador). v = jogo ao vivo; votos = votos desta chave; eu = o meu jogador (ou null);
 // nome(id) → nome a mostrar. Quem não é convocado ou não entrou vê as opções e a contagem, sem botões.
-export function htmlVotacao(v, votos, eu, nome, { moderador = false } = {}) {
+export function htmlVotacao(v, votos, eu, nome, { moderador = false, link = '' } = {}) {
   const opcoes = v.opcoes || [], n = contarVotos(opcoes, votos), prazo = v.prazo || 0;
   const aberta = Date.now() < prazo, convocado = !!eu && (v.sel || []).includes(eu.id);
   const meu = eu && votos.find((x) => x.votante === eu.id);
-  const mesmoDia = v.data && diaDe(v.ts || 0) === meiaNoite(v.data);
+  const mesmoDia = v.data && diaUTC(partes(v.ts || 0)) === diaIso(v.data);
+  const fecha = prazo ? FMT.format(prazo).slice(12, 17) : '';
+  const pedir = `🗳 Votem nas equipas do jogo de ${(v.data || '').split('-').reverse().slice(0, 2).join('/')} até às ${fecha}, na app (Início):\n${link}`;
   const lista = (ids) => ids.map((id) => esc(nome(id))).join(', ');
   const cond = textoRestr(v.restr, nome);
   const camisolas = votos.filter((x) => x.so);
@@ -92,6 +106,7 @@ export function htmlVotacao(v, votos, eu, nome, { moderador = false } = {}) {
     ${aberta && convocado && mesmoDia ? `<div class="linha" style="margin-top:6px"><span class="mute">Só tenho camisola:</span>
       <button class="peq ${meu?.so === 'B' ? 'on' : ''}" data-so="B">⚪</button><button class="peq ${meu?.so === 'P' ? 'on' : ''}" data-so="P">⚫</button>
       <button class="peq ${meu?.so ? '' : 'on'}" data-so="">Tenho as duas</button></div>` : ''}
+    ${moderador && aberta && link ? `<p><a class="btn peq prim" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(pedir)}">📤 Pedir os votos no WhatsApp</a></p>` : ''}
     ${moderador && camisolas.length ? `<p><b>⚠️ Camisolas:</b> ${camisolas.map((x) => `${esc(nome(x.votante))} só tem ${x.so === 'B' ? '⚪' : '⚫'}`).join(' · ')}. Vê se é preciso refazer as equipas.</p>` : ''}
   </section>`;
 }

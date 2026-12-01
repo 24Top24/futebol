@@ -5,7 +5,7 @@ import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, ca
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
 import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=8';
 import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
-import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=2';
+import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { dnaJogo } from './conquistas.js?v=6';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
@@ -192,13 +192,17 @@ function cartaoJogo(o) {
 // Cartões do topo (Início e Jogos): jogo aberto à espera de equipas, e o jogo das equipas mais recentes (próximo / ao vivo / último).
 // desafiosPrimeiro: os meus desafios por cima do cartão do próximo jogo (Início do próprio).
 // 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; todos veem a contagem.
-async function montarVotacao(v, todos) {
-  const box = document.getElementById('vot-eq'); if (!box) return;
+// Link do Início desta liga (para pedir os votos no grupo).
+const linkLiga = () => `${location.origin}${location.pathname}${location.hash.split('/')[0] || '#'}/`;
+async function montarVotacao(v, todos, tentativa = 0) {
+  // O Início desenha o cartão depois de outras leituras: espera (até 3 s) que o lugar do cartão exista.
+  const box = document.getElementById('vot-eq');
+  if (!box) { if (tentativa < 30) setTimeout(() => montarVotacao(v, todos, tentativa + 1), 100); return; }
   const chave = String(v.opcoesTs), meuId = lsGet('meu-perfil');
   const [votos, ligado] = await Promise.all([DB.listVotosEquipas(chave).catch(() => []), meuId ? DB.ligacaoOk(meuId).catch(() => false) : false]);
   const eu = ligado ? todos.find((p) => p.id === meuId) || null : null;
   const nome = (id) => nomeDe(todos.find((p) => p.id === id) || { nome: v.nomes?.[id] || '?' });
-  box.innerHTML = htmlVotacao(v, votos, eu, nome, { moderador: lsGet('sou-moderador') === '1' });
+  box.innerHTML = htmlVotacao(v, votos, eu, nome, { moderador: lsGet('sou-moderador') === '1', link: linkLiga() });
   if (Date.now() >= v.prazo && lsGet('sou-moderador') === '1')
     box.insertAdjacentHTML('beforeend', '<p><a class="btn peq prim" href="#jogo">🛡 Fechar a votação e escolher</a></p>');
   ligarContagem(box, () => montarVotacao(v, todos));
@@ -3230,7 +3234,7 @@ function secEquipas(el, X = A.ctxEq) {
   async function votacaoMod(ops) {
     const box = g('vot-mod'); if (!box || !VV?.opcoesTs || !VV.prazo) return;
     const votos = await DB.listVotosEquipas(String(VV.opcoesTs)).catch(() => []);
-    box.innerHTML = htmlVotacao(VV, votos, null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true });
+    box.innerHTML = htmlVotacao(VV, votos, null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true, link: linkLiga() });
     ligarContagem(box, () => votacaoMod(ops));
     if (Date.now() >= VV.prazo && VV.escolhida == null && !A.autoEscolha) {
       A.autoEscolha = true;
