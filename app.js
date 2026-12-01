@@ -3532,7 +3532,7 @@ async function barraModerador(K, mod) {
       <div class="passos">${passos.map(([n, ok]) => `<span class="${ok ? 'feito' : ''}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>` : '<b>Nenhum jogo aberto.</b>'}
     <div class="linha" style="margin-top:10px;justify-content:space-between">
       <span></span>
-      ${ativo ? '<button class="peq" id="mb-novo">Abrir outro jogo</button>' : ''}</div>
+      ${ativo ? `<input type="date" id="mb-data2" value="${hojeLocal()}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
     ${ativo ? '' : `<div class="linha" style="margin-top:8px"><input type="date" id="mb-data" value="${hojeLocal()}" style="width:auto"><button class="prim" id="mb-abrir">⚽ Abrir ${A.teste ? 'jogo de teste' : 'jogo novo'}</button></div>`}`;
   el.querySelector('#mb-teste').onchange = (e) => {
     A.teste = e.target.checked; lsSet('mod-teste', A.teste ? '1' : '');
@@ -3547,7 +3547,9 @@ async function barraModerador(K, mod) {
   el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || hojeLocal()));
   el.querySelector('#mb-novo')?.addEventListener('click', () => {
     if (v.fase === 'jogo' && !confirm('Há um jogo a ser marcado. Abrir outro mesmo assim?')) return;
-    if (confirm(`Fechar o jogo de ${diaPT(v.data)} aqui e abrir um novo (hoje)?`)) abrir(hojeLocal());
+    // O dia escolhe-se ao lado (Rui, 01/12: abriu-se um jogo para hoje por engano e não dava para abrir o de amanhã).
+    const dia = el.querySelector('#mb-data2')?.value || hojeLocal();
+    if (confirm(`Fechar o jogo de ${diaPT(v.data)} e abrir um novo para ${diaPT(dia)}?`)) abrir(dia);
   });
 }
 
