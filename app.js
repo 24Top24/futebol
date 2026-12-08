@@ -403,7 +403,7 @@ async function paginaJogoPub(id) {
     <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${graf}${desH}${dnaH}${fisH}${resumo}</div></div>
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
-  $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim)));
+  $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));
   document.getElementById('j-partilhar')?.addEventListener('click', () => {
     const url = `${location.origin}${location.pathname}#${ligaGuardada() || LINK}/jogo=${encodeURIComponent(id)}`;
     const res = j.semGolos ? (v === 'E' ? 'empate' : `ganharam os ${v === 'B' ? 'Brancos' : 'Pretos'}`) : `Brancos ${marcaDe(j, 'B')} – ${marcaDe(j, 'P')} Pretos`;
@@ -481,11 +481,25 @@ function carregarYT() {
     const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
   });
 }
-async function verGolo(yt, ini, fim) {
-  const { el } = abrirFolha('Golo', '<div class="vg-caixa"><div id="vg-p"></div></div><p class="mute" style="margin:8px 0 0">Repete sozinho. Usa a barra para andar para trás ou para a frente.</p>');
+// Leitor grande (Rui, 08/12: no telemóvel ficava minúsculo): ocupa a largura toda no formato do vídeo (videos/{id}.ar, largura ÷ altura;
+// os panoramas da Insta360 são ~2,7), ⛶ para ecrã cheio e, ao rodar o telemóvel, a folha passa a ocupar o ecrã todo (CSS) e tenta o ecrã cheio.
+async function verGolo(yt, ini, fim, ar = 0) {
+  const { el, fechar } = abrirFolha('Golo', `<div class="vg-caixa" style="--ar:${ar > 0 ? ar : 16 / 9}"><div id="vg-p"></div></div>
+    <div class="linha" style="margin-top:8px;justify-content:space-between"><span class="mute">Repete sozinho. Roda o telemóvel para ver em grande.</span>
+      <button class="peq" id="vg-fs">⛶ Ecrã cheio</button></div>`);
+  el.classList.add('folha-video');
+  const caixa = el.querySelector('.vg-caixa');
+  const cheio = () => {
+    if (document.fullscreenElement) return;
+    const pedir = caixa.requestFullscreen || caixa.webkitRequestFullscreen;
+    Promise.resolve(pedir?.call(caixa)).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+  };
+  el.querySelector('#vg-fs').onclick = cheio;
+  const rodou = () => { if (!document.body.contains(el)) return removeEventListener('orientationchange', rodou); if (matchMedia('(orientation: landscape)').matches) cheio(); };
+  addEventListener('orientationchange', rodou);
   const YT = await carregarYT();
   if (!document.body.contains(el)) return;
-  const p = new YT.Player('vg-p', { videoId: yt, playerVars: { start: Math.floor(ini), autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+  const p = new YT.Player('vg-p', { videoId: yt, playerVars: { start: Math.floor(ini), autoplay: 1, playsinline: 1, fs: 1, rel: 0, modestbranding: 1 },
     events: { onReady: (e) => { e.target.mute?.(); e.target.seekTo(ini, true); e.target.playVideo(); } } });
   const vigia = setInterval(() => {
     if (!document.body.contains(el)) { clearInterval(vigia); p.destroy?.(); return; }
@@ -501,7 +515,7 @@ function resumoJogoHTML(j, ev, dur, lnk, parte, video) {
   for (const e of ev) {
     if (e.equipa === 'B') B++; else P++;
     const vg = video?.youtube && (video.golos || []).find((g) => Number(g.t) === e.t);
-    const bt = vg ? `<button class="vgolo" data-yt="${esc(video.youtube)}" data-ini="${vg.ini}" data-fim="${vg.fim}" aria-label="Ver o golo">▶</button>` : '';
+    const bt = vg ? `<button class="vgolo" data-yt="${esc(video.youtube)}" data-ini="${vg.ini}" data-fim="${vg.fim}" data-ar="${Number(video.ar) || ''}" aria-label="Ver o golo">▶</button>` : '';
     L.push({ t: e.t, e: e.equipa, html: `<span class="ri">⚽</span><div>${bt}<b>${lnk(e.marcador)}</b> <span class="rres">${B}-${P}</span>${e.tipo === 'autogolo' ? ' <span class="mute">(autogolo)</span>' : ''}${e.assist ? ` <span class="rassist">(assistência de ${lnk(e.assist)})</span>` : ''}${parte(e) ? `<div class="mute">${parte(e)}</div>` : ''}</div>` });
   }
   for (const pn of (j.penaltis || []).filter((x) => x.resultado !== 'golo'))
