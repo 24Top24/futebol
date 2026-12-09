@@ -380,7 +380,9 @@ async function paginaJogoPub(id) {
     ${joguei ? `<div class="mj-rodape"><span class="mute">Jogaste nos ${joguei === 'B' ? 'Brancos' : 'Pretos'}.</span><span class="linha"><button class="peq" id="j-cartao">📤 O meu cartão</button><button class="prim peq" id="j-aval">⭐ Avaliar os colegas neste jogo</button></span></div>`
       : !eu && !VISITANTE ? '<div class="mj-rodape"><span class="mute">Jogaste? Entra no teu perfil para avaliar os colegas neste jogo.</span><a class="btn peq" href="#eu">Entrar</a></div>' : ''}</section>`;
   // 🔗 Partilhar (Rui, 02/11): o link abre este jogo a quem é de fora — nas ligas públicas o jogo inteiro é público.
-  const partilha = MODO_TODAS ? '' : '<div class="j-partilha"><button class="peq" id="j-partilhar">🔗 Partilhar este jogo</button></div>';
+  const botoesJ = (video?.jogoYoutube ? '<button class="peq prim" id="j-completo">▶ Jogo completo</button>' : '')
+    + (MODO_TODAS ? '' : '<button class="peq" id="j-partilhar">🔗 Partilhar este jogo</button>');
+  const partilha = botoesJ ? `<div class="j-partilha">${botoesJ}</div>` : '';
   // Painéis
   const graf = ev.length ? `<section class="cartao"><div class="cartao-tit">Desenrolar do jogo <small class="mute">toca num golo</small></div>${graficoJogo(j, ev, dur, nome)}
     <div class="gdet mute" id="g-det">Diferença no marcador ao longo do jogo: para cima a favor dos Brancos, para baixo a favor dos Pretos.</div></section>` : '';
@@ -404,6 +406,7 @@ async function paginaJogoPub(id) {
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
   $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));
+  document.getElementById('j-completo')?.addEventListener('click', () => verJogo(video));
   document.getElementById('j-partilhar')?.addEventListener('click', () => {
     const url = `${location.origin}${location.pathname}#${ligaGuardada() || LINK}/jogo=${encodeURIComponent(id)}`;
     const res = j.semGolos ? (v === 'E' ? 'empate' : `ganharam os ${v === 'B' ? 'Brancos' : 'Pretos'}`) : `Brancos ${marcaDe(j, 'B')} – ${marcaDe(j, 'P')} Pretos`;
@@ -483,10 +486,11 @@ function carregarYT() {
 }
 // Leitor grande (Rui, 08/12: no telemóvel ficava minúsculo): ocupa a largura toda no formato do vídeo (videos/{id}.ar, largura ÷ altura;
 // os panoramas da Insta360 são ~2,7), ⛶ para ecrã cheio e, ao rodar o telemóvel, a folha passa a ocupar o ecrã todo (CSS) e tenta o ecrã cheio.
-async function verGolo(yt, ini, fim, ar = 0) {
-  const { el, fechar } = abrirFolha('Golo', `<div class="vg-caixa" style="--ar:${ar > 0 ? ar : 16 / 9}"><div id="vg-p"></div></div>
-    <div class="linha" style="margin-top:8px;justify-content:space-between"><span class="mute">Repete sozinho. Roda o telemóvel para ver em grande.</span>
-      <button class="peq" id="vg-fs">⛶ Ecrã cheio</button></div>`);
+// Devolve o leitor do YouTube e a folha, ou null se a folha foi fechada antes de o YouTube carregar.
+async function abrirLeitor(tit, yt, ar, { ini = 0, mudo = false, nota = '', extra = '' } = {}) {
+  const { el } = abrirFolha(tit, `<div class="vg-caixa" style="--ar:${ar > 0 ? ar : 16 / 9}"><div id="vg-p"></div></div>
+    <div class="linha" style="margin-top:8px;justify-content:space-between"><span class="mute">${nota}</span>
+      <button class="peq" id="vg-fs">⛶ Ecrã cheio</button></div>${extra}`);
   el.classList.add('folha-video');
   const caixa = el.querySelector('.vg-caixa');
   const cheio = () => {
@@ -498,14 +502,29 @@ async function verGolo(yt, ini, fim, ar = 0) {
   const rodou = () => { if (!document.body.contains(el)) return removeEventListener('orientationchange', rodou); if (matchMedia('(orientation: landscape)').matches) cheio(); };
   addEventListener('orientationchange', rodou);
   const YT = await carregarYT();
-  if (!document.body.contains(el)) return;
+  if (!document.body.contains(el)) return null;
   const p = new YT.Player('vg-p', { videoId: yt, playerVars: { start: Math.floor(ini), autoplay: 1, playsinline: 1, fs: 1, rel: 0, modestbranding: 1 },
-    events: { onReady: (e) => { e.target.mute?.(); e.target.seekTo(ini, true); e.target.playVideo(); } } });
+    events: { onReady: (e) => { if (mudo) e.target.mute?.(); if (ini) e.target.seekTo(ini, true); e.target.playVideo(); } } });
+  return { el, p };
+}
+async function verGolo(yt, ini, fim, ar = 0) {
+  const L = await abrirLeitor('Golo', yt, ar, { ini, mudo: true, nota: 'Repete sozinho. Roda o telemóvel para ver em grande.' });
+  if (!L) return;
+  const { el, p } = L;
   const vigia = setInterval(() => {
     if (!document.body.contains(el)) { clearInterval(vigia); p.destroy?.(); return; }
     const t = p.getCurrentTime?.() ?? 0, st = p.getPlayerState?.();
     if (t >= fim - 0.2 || st === 0 || (t > 0 && t < ini - 1)) { p.seekTo(ini, true); p.playVideo(); }
   }, 200);
+}
+
+// 🎥 Jogo completo (Rui, 09/12): videos/{id}.jogoYoutube, no formato jogoAr, do início e sem repetir. Os botões saltam para
+// jogoGolos[i] (segundo do vídeo onde começa a jogada), pela ordem de golos.
+async function verJogo(video) {
+  const G = (video.jogoGolos || []).map(Number);
+  const L = await abrirLeitor('Jogo completo', video.jogoYoutube, Number(video.jogoAr) || 0, { nota: 'Roda o telemóvel para ver em grande.',
+    extra: G.length ? `<div class="linha vg-golos">${G.map((s, i) => (Number.isFinite(s) ? `<button class="peq" data-seg="${s}">Golo ${i + 1}</button>` : '')).join('')}</div>` : '' });
+  L?.el.querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { L.p.seekTo?.(Number(b.dataset.seg), true); L.p.playVideo?.(); }));
 }
 
 // Resumo minuto a minuto (estilo FotMob): Brancos à esquerda, Pretos à direita, o minuto ao centro.

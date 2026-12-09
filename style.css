@@ -949,12 +949,13 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .des-nv.n1 { color: #4ade80; } .des-nv.n2 { color: #f1c40f; } .des-nv.n3 { color: #f87171; }
 .des-j.falhou .des-txt { opacity: .6; }
 .des-j.sem .des-txt { opacity: .75; }
-.j-partilha { display: flex; justify-content: center; margin: 10px 0; }
+.j-partilha { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 
 /* 🎥 Golo em vídeo */
 .vgolo{border:0;border-radius:50%;width:26px;height:26px;padding:0;margin-right:6px;background:#e53935;color:#fff;font-size:12px;cursor:pointer;vertical-align:middle}
 .vg-caixa{position:relative;width:100%;aspect-ratio:var(--ar,16/9);max-height:80vh;background:#000;border-radius:8px;overflow:hidden}
 .folha.folha-video{max-width:1200px}
+.vg-golos{flex-wrap:wrap;gap:6px;margin-top:8px}
 .vg-caixa:fullscreen{max-height:none;border-radius:0;aspect-ratio:auto}
 /* Telemóvel deitado: o golo ocupa o ecrã todo (mesmo sem ecrã cheio do browser); o ✕ fica por cima, no canto. */
 @media (orientation: landscape) and (max-height: 600px) {
