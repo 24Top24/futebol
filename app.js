@@ -400,7 +400,7 @@ async function paginaJogoPub(id) {
   const dnaH = htmlDNAJogo(j, jogosC, quem, { eu: joguei ? eu : null, fisEu, fisAntes });
   const fisH = joguei ? htmlFisicoJogo(fisEu, j) : '';
   const desH = joguei ? htmlDesafiosJogo(j, eu, games.find((g) => g.id === j.gameId), { fis: fisEu }) : '';
-  $app.innerHTML = `${nav}${cab}${partilha}
+  $app.innerHTML = `${nav}${cab}${partilha}${statsVideoHTML(video)}
     <div class="tabs jtabs" role="tablist"><button data-ja="resumo" class="on">Resumo</button><button data-ja="stats">Estatísticas</button><button data-ja="equipas">Equipas</button></div>
     <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${graf}${desH}${dnaH}${fisH}${resumo}</div></div>
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
@@ -544,6 +544,20 @@ function resumoJogoHTML(j, ev, dur, lnk, parte, video) {
   L.sort((a, b) => a.t - b.t || (a.gr ? -1 : 1));
   const linha = (x) => `<div class="rl ${x.e === 'B' ? 'rb' : 'rp'}${x.gr ? ' rgr' : ''}"><div class="rlado">${x.e === 'B' ? x.html : ''}</div><span class="rmin">${minuto(x.t)}'</span><div class="rlado">${x.e === 'P' ? x.html : ''}</div></div>`;
   return `<div class="resumo"><div class="rmarco">Início</div>${L.map(linha).join('')}<div class="rmarco">Fim${j.fimEpoch ? ` · ${Math.round(dur / 60000)}'` : ''} · ${j.semGolos ? 'sem golos registados' : `${marcaDe(j, 'B')} – ${marcaDe(j, 'P')}`}</div></div>`;
+}
+
+// 📊 Estatísticas tiradas do vídeo (Rui, 10/12): videos/{id}.posseB (% dos brancos), ataquesB e ataquesP. São estimativas automáticas,
+// não contagens: a nota por baixo e o «~» ficam sempre. Cada linha só aparece com os seus campos.
+function statsVideoHTML(video) {
+  const n = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
+  const posse = n(video?.posseB), aB = n(video?.ataquesB), aP = n(video?.ataquesP), temAt = aB != null && aP != null;
+  const linha = (nm, a, b, ta, tb) => `<div class="hh"><div class="hh-v"><b class="${a > b ? 'mais b' : ''}">${ta}</b><span>${nm}</span><b class="${b > a ? 'mais p' : ''}">${tb}</b></div>
+    <div class="hh-b"><i class="b" style="width:${(a / (a + b || 1)) * 100}%"></i><i class="p" style="width:${(b / (a + b || 1)) * 100}%"></i></div></div>`;
+  const L = [posse != null && posse <= 100 ? linha('Posse de bola', posse, 100 - posse, `${posse} %`, `${100 - posse} %`) : '',
+    temAt ? linha('Ataques', aB, aP, `~${aB}`, `~${aP}`) : ''].join('');
+  return L ? `<section class="cartao stats-video"><div class="cartao-tit">📊 Estatísticas do vídeo</div>
+    <div class="hh-cab"><span>${LOGO.B} Brancos</span><span>Pretos ${LOGO.P}</span></div>${L}
+    <p class="mute" style="font-size:12px;margin:8px 0 0">Estimativa automática a partir do vídeo.${temAt ? ' Ataque = a equipa leva a bola ao último terço do campo.' : ''}</p></section>` : '';
 }
 
 // Estatísticas das duas equipas frente a frente, só com o que o marcador regista.
