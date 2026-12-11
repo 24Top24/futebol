@@ -1,11 +1,12 @@
-import { DB, novoToken, novoPin } from './db.js?v=56';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=38';
+import { DB, novoToken, novoPin } from './db.js?v=57';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=39';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=41';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
 import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=8';
 import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
+import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { dnaJogo } from './conquistas.js?v=6';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
@@ -256,6 +257,7 @@ async function paginaInicio() {
     principal += cartaoJogo({ estado: 'Último resultado', data: dataDe(r0.jogo), j: r0.jogo, B: eqs(r0.jogo.brancos), P: eqs(r0.jogo.pretos),
       rodape: `<a href="#jogos">Todos os jogos</a><a href="#jogo=${esc(r0.id)}">Ver o jogo →</a>` });
   }
+  principal += await cartaoGoloMes(todos, res).catch(() => '');
   if (!principal) principal = `<div class="cartao">${vazio('📋', 'Ainda não há equipas feitas.<br><small>Aparecem aqui quando o Rui ou um moderador as fizer, antes do jogo.</small>')}</div>`;
   // Votação (sempre aberta): nos colegas todos e, a quem jogou, ajustar as notas dos colegas do último jogo e avaliar esse jogo.
   const euId = lsGet('meu-perfil');
@@ -330,7 +332,8 @@ async function paginaJogos() {
   const topo = cartoesTopo(todos, res, games, vivo);
   const eu = todos.find((p) => p.id === lsGet('meu-perfil')) || null;
   // O cartão de cima só interessa aqui se o jogo ainda não acabou (os acabados estão na lista).
-  const cima = topo.mostrado ? topo.html.replace(/<article class="mjogo">[\s\S]*<\/article>/, '') : topo.html;
+  const cima = (topo.mostrado ? topo.html.replace(/<article class="mjogo">[\s\S]*<\/article>/, '') : topo.html)
+    + '<div class="j-partilha"><a class="btn peq" href="#golomes">🏆 Golo do mês: vê e vota</a></div>';
   if (!res.length) { $app.innerHTML = cima + vazio('⚽', 'Ainda não há jogos registados.<br><small>Aparecem aqui quando o marcador do telemóvel ou o relógio enviar o primeiro jogo.</small>'); return; }
   const meses = new Map();
   for (const r of res) {
@@ -406,6 +409,7 @@ async function paginaJogoPub(id) {
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
   $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));
+  if (eu) ligarFavoritos($app, eu).catch((e) => console.error(e));
   document.getElementById('j-completo')?.addEventListener('click', () => verJogo(video));
   document.getElementById('j-partilhar')?.addEventListener('click', () => {
     const url = `${location.origin}${location.pathname}#${ligaGuardada() || LINK}/jogo=${encodeURIComponent(id)}`;
@@ -527,6 +531,97 @@ async function verJogo(video) {
   L?.el.querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { L.p.seekTo?.(Number(b.dataset.seg), true); L.p.playVideo?.(); }));
 }
 
+// ---------- 🏆 Golo do mês (golomes.js) ----------
+async function euComSessao() {
+  const id = lsGet('meu-perfil');
+  return id && !VISITANTE && (await DB.ligacaoOk(id).catch(() => false)) ? id : null;
+}
+// ⭐ nos golos com vídeo: os botões começam escondidos e aparecem a quem tem sessão; tocar guarda ou tira dos favoritos.
+async function ligarFavoritos(raiz, eu) {
+  const bts = [...raiz.querySelectorAll('.vfav')]; if (!bts.length) return;
+  let fav = new Set((await DB.getFavoritos(eu).catch(() => null))?.golos || []);
+  const pintar = () => bts.forEach((b) => { b.hidden = false; const on = fav.has(b.dataset.gid); b.textContent = on ? '⭐' : '☆'; b.classList.toggle('on', on); b.title = on ? 'Nos teus favoritos' : 'Guardar nos favoritos'; });
+  pintar();
+  bts.forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.gid, antes = new Set(fav);
+    fav.has(id) ? fav.delete(id) : fav.add(id); pintar();
+    try { await DB.saveFavoritos({ votante: eu, golos: [...fav].slice(-500), ts: Date.now() }); }
+    catch (e) { console.error(e); fav = antes; pintar(); toast('Não deu para guardar o favorito'); }
+  }));
+}
+// Vídeos dos jogos de um mês (videos/{inicioEpoch}), lidos uma vez por página.
+async function videosDoMes(res, mes) {
+  const js = res.filter((r) => r.jogo.inicioEpoch && mesDe(r.jogo.inicioEpoch) === mes);
+  const V = await Promise.all(js.map((r) => DB.getVideo(String(r.jogo.inicioEpoch)).catch(() => null)));
+  return Object.fromEntries(js.map((r, i) => [r.jogo.inicioEpoch, V[i]]).filter(([, v]) => v));
+}
+const nomeTodos = (todos) => (id) => esc(nomeDe(todos.find((p) => p.id === id) || { nome: '?' }));
+// Admin (sem servidor): depois do dia 1, conta o mês anterior e guarda-o em public/golosMes (todos leem). Corre em autoLiga.
+async function fecharGoloMes() {
+  const ant = mesAnterior(mesDe(Date.now()));
+  const feitos = (await DB.getPublic('golosMes').catch(() => null)) || {};
+  if (feitos[ant]) return;
+  const res = lerRes(await DB.listJogosPub());
+  const golos = golosDoMes(res, await videosDoMes(res, ant), ant);
+  if (!golos.length) return;
+  const [votos, favs] = await Promise.all([DB.listVotosGolo(ant), DB.listFavoritos()]);
+  // Votos depois do fecho não contam (o telemóvel podia estar parado na página com o mês antigo).
+  const w = vencedor(golos, votos.filter((v) => !v.ts || mesDe(v.ts) === ant), favs);
+  await DB.setPublic('golosMes', { ...feitos, [ant]: w || { nenhum: true, ts: Date.now() } });
+}
+// Cartão do prémio no Início, na primeira semana do mês.
+async function cartaoGoloMes(todos, res) {
+  if (diaDoMes(Date.now()) > 7) return '';
+  const ant = mesAnterior(mesDe(Date.now())), w = (await DB.getPublic('golosMes').catch(() => null))?.[ant];
+  if (!w?.id) return '';
+  const nm = nomeTodos(todos);
+  setTimeout(() => document.getElementById('gm-ver')?.addEventListener('click', () => verGolo(w.yt, w.a, w.b, w.ar || 0)), 0);
+  return `<section class="cartao golo-mes"><div class="cartao-tit">🏆 Golo de ${esc(nomeMesGolo(ant))}</div>
+    <p style="margin:0 0 8px"><b>${nm(w.marcador)}</b>${w.assist ? ` <span class="mute">(assistência de ${nm(w.assist)})</span>` : ''} · ${w.votos} voto${w.votos === 1 ? '' : 's'}</p>
+    <div class="linha"><button class="prim peq" id="gm-ver">▶ Ver o golo</button><a class="btn peq" href="#golomes">Todos os golos</a></div></section>`;
+}
+// Página do golo do mês: todos os golos com vídeo do mês, ▶, ⭐ e 🏆 (3 votos). Sem contagens até fechar.
+async function paginaGoloMes() {
+  titulo('🏆 Golo do mês');
+  const mes = mesDe(Date.now());
+  const [{ todos, res }, eu, feitos] = await Promise.all([dadosPublicos(), euComSessao(), DB.getPublic('golosMes').catch(() => null)]);
+  const golos = golosDoMes(res, await videosDoMes(res, mes), mes);
+  const [meu, fav] = eu ? await Promise.all([DB.getVotoGolo(mes, eu).catch(() => null), DB.getFavoritos(eu).catch(() => null)]) : [null, null];
+  let votos = new Set(meu?.golos || []), favs = new Set(fav?.golos || []);
+  const nm = nomeTodos(todos);
+  const hist = Object.entries(feitos || {}).filter(([, w]) => w?.id).sort(([a], [b]) => b.localeCompare(a));
+  const desenhar = () => {
+    const faltam = VOTOS_MES - votos.size;
+    $app.innerHTML = `<section class="cartao"><div class="cartao-tit">🏆 Golo de ${esc(nomeMesGolo(mes))}</div>
+      <p class="mute" style="margin:0">Marca com ⭐ os golos de que gostas (sem limite) e dá os teus <b>${VOTOS_MES} votos</b> 🏆 a golos diferentes, nunca teus.
+        Podes mudar até ao fim do mês. Fecha a 1 às 00:00 e ganha o mais votado (empate: mais ⭐; depois o mais recente). As contagens só se veem no fim.</p>
+      ${eu ? `<p style="margin:8px 0 0"><b>${faltam ? `Faltam-te ${faltam} voto${faltam === 1 ? '' : 's'}` : 'Já deste os 3 votos'}</b></p>` : '<p style="margin:8px 0 0"><a href="#eu">Entra no teu perfil</a> para votar.</p>'}</section>
+      ${golos.length ? golos.map((g) => { const meuG = g.marcador === eu, on = votos.has(g.id);
+        return `<div class="opcao gm-golo"><div class="linha" style="justify-content:space-between;flex-wrap:nowrap">
+          <span><button class="vgolo" data-g="${esc(g.id)}" aria-label="Ver o golo">▶</button><b>${nm(g.marcador)}</b>${g.tipo === 'autogolo' ? ' <span class="mute">(autogolo)</span>' : ''}${g.assist ? ` <span class="mute">(assist. ${nm(g.assist)})</span>` : ''}
+            <br><small class="mute">${esc(dataDe(res.find((r) => r.id === g.jogoId).jogo))} · ${minuto(g.t)}' · ${g.equipa === 'B' ? '⚪' : '⚫'}</small></span>
+          ${eu ? `<span class="linha" style="flex-wrap:nowrap"><button class="vfav ${favs.has(g.id) ? 'on' : ''}" data-fv="${esc(g.id)}" aria-label="Favorito">${favs.has(g.id) ? '⭐' : '☆'}</button>
+            <button class="peq ${on ? 'prim' : ''}" data-vt="${esc(g.id)}" ${meuG || (!on && !faltam) ? 'disabled' : ''} title="${meuG ? 'É teu: não podes votar nele' : ''}">🏆${on ? ' votado' : ''}</button></span>` : ''}</div></div>`; }).join('')
+        : vazio('🎥', 'Ainda não há golos com vídeo este mês.')}
+      ${hist.length ? `<section class="cartao"><div class="cartao-tit">🏅 Golos do mês anteriores</div>${hist.map(([m, w]) => `<div class="linha" style="justify-content:space-between">
+        <span><b>${esc(nomeMesGolo(m))}</b>: ${nm(w.marcador)} <span class="mute">· ${w.votos} voto${w.votos === 1 ? '' : 's'}</span></span><button class="vgolo" data-h="${esc(m)}" aria-label="Ver o golo">▶</button></div>`).join('')}</section>` : ''}`;
+    $app.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { const g = golos.find((x) => x.id === b.dataset.g); verGolo(g.yt, g.a, g.b, g.ar); }));
+    $app.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => { const w = feitos[b.dataset.h]; verGolo(w.yt, w.a, w.b, w.ar || 0); }));
+    $app.querySelectorAll('[data-fv]').forEach((b) => (b.onclick = async () => {
+      const id = b.dataset.fv; favs.has(id) ? favs.delete(id) : favs.add(id); desenhar();
+      await DB.saveFavoritos({ votante: eu, golos: [...favs].slice(-500), ts: Date.now() }).catch((e) => { console.error(e); toast('Não deu para guardar'); });
+    }));
+    $app.querySelectorAll('[data-vt]').forEach((b) => (b.onclick = async () => {
+      const id = b.dataset.vt, antes = new Set(votos);
+      if (votos.has(id)) votos.delete(id); else if (votos.size < VOTOS_MES) votos.add(id);
+      desenhar();
+      try { await DB.saveVotoGolo({ votante: eu, mes, golos: [...votos], ts: Date.now() }); toast('Voto guardado ✔'); }
+      catch (e) { console.error(e); votos = antes; desenhar(); toast('Não deu para votar'); }
+    }));
+  };
+  desenhar();
+}
+
 // Resumo minuto a minuto (estilo FotMob): Brancos à esquerda, Pretos à direita, o minuto ao centro.
 function resumoJogoHTML(j, ev, dur, lnk, parte, video) {
   const L = [];
@@ -534,7 +629,8 @@ function resumoJogoHTML(j, ev, dur, lnk, parte, video) {
   for (const e of ev) {
     if (e.equipa === 'B') B++; else P++;
     const vg = video?.youtube && (video.golos || []).find((g) => Number(g.t) === e.t);
-    const bt = vg ? `<button class="vgolo" data-yt="${esc(video.youtube)}" data-ini="${vg.ini}" data-fim="${vg.fim}" data-ar="${Number(video.ar) || ''}" aria-label="Ver o golo">▶</button>` : '';
+    const bt = vg ? `<button class="vgolo" data-yt="${esc(video.youtube)}" data-ini="${vg.ini}" data-fim="${vg.fim}" data-ar="${Number(video.ar) || ''}" aria-label="Ver o golo">▶</button>`
+      + `<button class="vfav" data-gid="${esc(idGolo(j.inicioEpoch, Number(vg.n) || (video.golos.indexOf(vg) + 1)))}" aria-label="Guardar nos favoritos" hidden>☆</button>` : '';
     L.push({ t: e.t, e: e.equipa, html: `<span class="ri">⚽</span><div>${bt}<b>${lnk(e.marcador)}</b> <span class="rres">${B}-${P}</span>${e.tipo === 'autogolo' ? ' <span class="mute">(autogolo)</span>' : ''}${e.assist ? ` <span class="rassist">(assistência de ${lnk(e.assist)})</span>` : ''}${parte(e) ? `<div class="mute">${parte(e)}</div>` : ''}</div>` });
   }
   for (const pn of (j.penaltis || []).filter((x) => x.resultado !== 'golo'))
@@ -1310,6 +1406,7 @@ function renderPerfil(el, p, d) {
     pos ? `<span class="pchip">${esc(pos)} · ${esc(NOME_POS[pos] || '')}</span>` : '',
     equipa ? `<span class="pchip">${LOGO[equipa]} ${equipa === 'B' ? 'Brancos' : 'Pretos'} <small>${equipa === 'B' ? nB : nP}/${meus.length}</small></span>` : '',
     p.moderador ? '<span class="pchip">🛡 Moderador</span>' : '', p.convidado ? '<span class="pchip">Convidado</span>' : '',
+    '<span class="pchip gm-trofeu" hidden></span>',
     idade ? `<span class="pchip priv" title="Só tu vês">🔒 ${idade} anos</span>` : '',
   ].join('');
   const real = nomeDe(p) !== p.nome ? `<div class="pnome-real">${esc(p.nome)}</div>` : '';
@@ -1324,6 +1421,9 @@ function renderPerfil(el, p, d) {
   if (!abas.some(([k]) => k === A.pAba)) A.pAba = 'geral';
   // Desafios (por jogo e do mês): precisam dos games/.
   DB.listGames().then((games) => { const c = el.querySelector('#p-conq'); if (c) c.innerHTML = htmlConquistas(d.res, p.id, { proprio, fisPorJogo, games }); }).catch(() => {});
+  // 🏆 Troféu do golo do mês (public/golosMes), por baixo dos outros chips quando houver.
+  DB.getPublic('golosMes').then((G) => { const n = Object.values(G || {}).filter((w) => w?.marcador === p.id).length, c = el.querySelector('.gm-trofeu');
+    if (n && c) { c.textContent = `🏆 Golo do mês${n > 1 ? ` ×${n}` : ''}`; c.hidden = false; } }).catch(() => {});
   el.innerHTML = `${cab}<div class="tabs ptabs" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-pa="${k}" class="${A.pAba === k ? 'on' : ''}" aria-selected="${A.pAba === k}">${n}</button>`).join('')}</div>
     <div data-painel="geral" ${A.pAba === 'geral' ? '' : 'hidden'}>${painelGeral(p, d, meus, m, proprio, S, cartaVis, est)}</div>
     <div data-painel="jogos" ${A.pAba === 'jogos' ? '' : 'hidden'}>${painelJogos(p, d, meus, proprio)}</div>
@@ -1903,6 +2003,7 @@ async function autoLiga() {
   const cfg = await DB.getConfigLiga().catch(() => null);
   if (!cfg || !(cfg.raiz ? await DB.isAdmin(u) : (cfg.admins || []).includes(u.uid))) return;
   await corrigirGrFixo(DB).catch((e) => console.error('GR fixo', e));
+  fecharGoloMes().catch((e) => console.error('Golo do mês', e));
   let RV = await resultadosValidos();
   const pubs = await DB.listJogosPub().catch(() => []);
   const jaTem = new Set(pubs.map((x) => { try { return JSON.parse(x.json || '{}').gameId; } catch { return null; } }).filter(Boolean));
@@ -3701,6 +3802,7 @@ async function rota() {
     if (h === '#admin') return await paginaAdmin();
     if (h.startsWith('#c=')) return await paginaColab(h.slice(3));
     if (h === '#jogos') return await paginaJogos();
+    if (h === '#golomes') return await paginaGoloMes();
     if (h === '#jogadores' || h === '#cartas') return await paginaJogadores();
     if (h === '#tabela') return await paginaTabela();
     if (h === '#definicoes') return await paginaDefinicoes();

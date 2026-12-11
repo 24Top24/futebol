@@ -113,6 +113,12 @@ function demoDb() {
     // (Na demo fica numa chave à parte, para dois separadores — dois "telemóveis" — não se pisarem.)
     // doc: 'jogo' (o a sério) ou 'teste' (jogo de teste dos moderadores, não conta para nada).
     async getVideo() { return null; },
+    async getVotoGolo(mes, votante) { return s.votosGolo?.[mes + '_' + votante] || null; },
+    async saveVotoGolo(d) { (s.votosGolo ||= {})[d.mes + '_' + d.votante] = d; save(); },
+    async listVotosGolo(mes) { return Object.values(s.votosGolo || {}).filter((v) => v.mes === mes); },
+    async getFavoritos(votante) { return s.favoritos?.[votante] || null; },
+    async saveFavoritos(d) { (s.favoritos ||= {})[d.votante] = d; save(); },
+    async listFavoritos() { return Object.values(s.favoritos || {}); },
     async getAoVivo(doc = 'jogo') { try { return JSON.parse(localStorage.getItem(KEY + '-aovivo' + (doc === 'jogo' ? '' : '-' + doc))); } catch { return null; } },
     async setAoVivo(d, junta = true, doc = 'jogo') { const v = junta ? { ...((await this.getAoVivo(doc)) || {}), ...d } : d; localStorage.setItem(KEY + '-aovivo' + (doc === 'jogo' ? '' : '-' + doc), JSON.stringify(v)); },
     ouvirAoVivo(cb, doc = 'jogo') {
@@ -550,6 +556,14 @@ async function fireDb() {
     getAoVivo: (d = 'jogo') => get('aovivo', d),
     // 🎥 Vídeo dos golos de um jogo (Futebol Lab): videos/{inicioEpoch}, na raiz (vale para todas as ligas).
     getVideo: (id) => getRaiz('videos', id),
+    // 🏆 Golo do mês (golomes.js): votosGolo/{AAAA-MM}_{jogador} = { votante, mes, golos: [ids ≤ 3], ts } e favoritos/{jogador} =
+    // { votante, golos: [ids], ts }. Cada um lê e escreve os seus; só o admin lista tudo (é a app dele que conta e publica o resultado).
+    getVotoGolo: (mes, votante) => get('votosGolo', mes + '_' + votante),
+    saveVotoGolo: (d) => setDoc(D('votosGolo', d.mes + '_' + d.votante), d),
+    listVotosGolo: async (mes) => (await getDocs(fs.query(Cl('votosGolo'), fs.where('mes', '==', mes)))).docs.map((d) => ({ id: d.id, ...d.data() })),
+    getFavoritos: (votante) => get('favoritos', votante),
+    saveFavoritos: (d) => setDoc(D('favoritos', d.votante), d),
+    listFavoritos: () => list('favoritos'),
     setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }),
     ouvirAoVivo: (cb, d = 'jogo') => fs.onSnapshot(D('aovivo', d), (x) => cb(x.exists() ? x.data() : null), (e) => console.error(e)),
     // moderacao/chave = chave do link (só moderadores com PIN e o admin leem; só o admin escreve).

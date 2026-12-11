@@ -952,6 +952,9 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .j-partilha { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 
 /* 🎥 Golo em vídeo */
+.vfav{border:0;background:none;font-size:18px;padding:0 4px;cursor:pointer;vertical-align:middle;line-height:1}
+.gm-golo .vgolo{margin-right:8px}
+.vfav.on{background:none;box-shadow:none}
 .vgolo{border:0;border-radius:50%;width:26px;height:26px;padding:0;margin-right:6px;background:#e53935;color:#fff;font-size:12px;cursor:pointer;vertical-align:middle}
 .vg-caixa{position:relative;width:100%;aspect-ratio:var(--ar,16/9);max-height:80vh;background:#000;border-radius:8px;overflow:hidden}
 .folha.folha-video{max-width:1200px}
