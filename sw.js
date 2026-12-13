@@ -1,6 +1,6 @@
 // Service worker da app instalável (PWA). Rede primeiro: abre sempre a versão mais recente quando há rede;
 // sem rede mostra a última que viu. Os dados (Firestore) precisam sempre de rede — não são guardados aqui.
-const CACHE = 'futebolada-v158';
+const CACHE = 'futebolada-v159';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -28,4 +28,25 @@ self.addEventListener('fetch', (e) => {
       .then((r) => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then((k) => k.put(e.request, c)); } return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' }).then((r) => r || caches.match('./'))),
   );
+});
+
+// 🔔 Avisos (v159): as Cloud Functions mandam pelo Firebase Cloud Messaging só dados ({ titulo, texto, url, tag }); a notificação
+// faz-se aqui (o iPhone exige que cada push mostre uma). Tocar nela abre a app nessa página (ou leva a já aberta para lá).
+self.addEventListener('push', (e) => {
+  let p = {}; try { p = e.data?.json() || {}; } catch { p = { data: { texto: e.data?.text() } }; }
+  const d = p.data || p, n = p.notification || {};
+  e.waitUntil(self.registration.showNotification(d.titulo || n.title || 'Futebolada', {
+    body: d.texto || n.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || undefined, renotify: !!d.tag,
+    data: { url: new URL(d.url || './', self.registration.scope).href },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil((async () => {
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const c = cs.find((x) => x.url.startsWith(self.registration.scope));
+    if (c) { await c.focus(); return c.navigate(url).catch(() => c.postMessage({ irPara: url })); }
+    return self.clients.openWindow(url);
+  })());
 });

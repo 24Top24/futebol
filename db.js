@@ -127,6 +127,7 @@ function demoDb() {
       ver(); const t = setInterval(ver, 700); return () => clearInterval(t);
     },
     async getModeracao(d) { return (s.moderacao ||= {})[d] || null; },
+    async tokenAvisos() { return null; }, async guardarAviso() {}, async apagarAviso() {},
     async setModeracao(d, v) { (s.moderacao ||= {})[d] = v; save(); },
     // Só para testes: simula outro browser.
     trocarUid() { uid = novoToken(); localStorage.setItem('futebol-demo-uid', uid); },
@@ -569,6 +570,15 @@ async function fireDb() {
     // moderacao/chave = chave do link (só moderadores com PIN e o admin leem; só o admin escreve).
     getModeracao: (d) => get('moderacao', d),
     setModeracao: (d, v) => setDoc(D('moderacao', d), v),
+    // 🔔 Avisos no telemóvel (v159): token do Firebase Cloud Messaging deste telemóvel em avisos/{uid} da liga.
+    // As Cloud Functions (futebol-codigo/functions) leem-nos para pedir os votos. fs.setDoc direto: não apaga as caches.
+    async tokenAvisos(reg) {
+      const m = await import(SDK + 'firebase-messaging.js');
+      if (!(await m.isSupported().catch(() => false))) return null;
+      return m.getToken(m.getMessaging(app), { serviceWorkerRegistration: reg });
+    },
+    async guardarAviso(d) { const uid = await this.uid(); await fs.setDoc(D('avisos', uid), { ...d, ts: Date.now() }); },
+    async apagarAviso() { const u = await atual(); if (u) await fs.deleteDoc(D('avisos', u.uid)).catch(() => {}); },
   };
   };
   const base = fazer(() => LIGA_APP);
