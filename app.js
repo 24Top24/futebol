@@ -49,6 +49,15 @@ async function partilharWhatsApp(png, texto, nome) {
   if (png) { const a = document.createElement('a'); a.href = URL.createObjectURL(png); a.download = nome; a.click(); }
   copiar(texto);
 }
+// Links wa.me: no Android abrem sempre a app que ficou predefinida para esse endereço (ex.: o WhatsApp Business).
+// No telemóvel usa-se antes a folha de partilha, onde se escolhe o WhatsApp normal ou o Business; sem ela, segue o link.
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest?.('a[href^="https://wa.me/"]');
+  if (!a || !navigator.share || !matchMedia('(pointer: coarse)').matches) return;
+  const texto = new URL(a.href).searchParams.get('text') || '';
+  ev.preventDefault();
+  navigator.share({ text: texto }).catch((e) => { if (e.name !== 'AbortError') window.open(a.href, '_blank', 'noopener'); });
+});
 async function copiar(t) {
   try { await navigator.clipboard.writeText(t); toast('Copiado ✔'); } catch { try { prompt('Copia:', t); } catch { toast('Não deu para copiar'); } }   // há browsers (apps embutidas) sem prompt()
 }
