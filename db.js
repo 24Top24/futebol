@@ -3,7 +3,7 @@
 // Só o admin faz login (Google).
 import { FIREBASE_CONFIG, AVISOS_URL } from './config.js?v=8';
 
-// 🔔 Avisa o Worker dos avisos (v161) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
+// 🔔 Avisa o Worker dos avisos (v162) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
 const avisar = (caminho, corpo) => { if (AVISOS_URL) fetch(AVISOS_URL + caminho, { method: 'POST', body: JSON.stringify(corpo), keepalive: true }).catch(() => {}); };
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
