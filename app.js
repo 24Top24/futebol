@@ -231,10 +231,12 @@ function cartoesTopo(todos, res, games, vivo, { desafiosPrimeiro = false } = {})
   const pessoa = (id, nome) => todos.find((p) => p.id === id) || { nome: nome || '?' };   // sem id = não abre perfil
   const ult = [...games].sort((a, b) => (b.criado || 0) - (a.criado || 0))[0];
   let html = '', mostrado = null;
-  if (vivo && vivo.fase === 'aberto' && !vivo.gameId)
+  // Equipas por escolher: ainda sem jogo ou refeitas depois de escolhidas (🔄 Refazer põe escolhida = null e guarda o gameId).
+  const porEscolher = vivo && vivo.fase === 'aberto' && (!vivo.gameId || vivo.escolhida == null);
+  if (porEscolher)
     html += `<div class="aviso"><span class="ic">📋</span><div><b>Jogo de ${esc(diaPT(vivo.data))}</b><p>Aberto por ${esc(vivo.por?.nome || '?')} — as equipas estão a ser feitas.</p>
       ${lsGet('sou-moderador') === '1' ? '<a class="btn peq prim" href="#jogo">🛡 Continuar as equipas</a>' : ''}</div></div>`;
-  if (vivo && vivo.fase === 'aberto' && !vivo.gameId && vivo.opcoes?.length > 1 && vivo.prazo) {
+  if (porEscolher && vivo.opcoes?.length > 1 && vivo.prazo) {
     html += '<div id="vot-eq"></div>';
     setTimeout(() => montarVotacao(vivo, todos).catch((e) => console.error(e)), 0);
   }
@@ -3386,8 +3388,11 @@ function secEquipas(el, X = A.ctxEq) {
     el.querySelector('#res')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // Opções novas = votação nova: chave nova (os votos antigos deixam de contar) e prazo pela hora a que o jogo foi aberto.
+  // Refazer depois de o prazo passar (Rui, 15/12: um jogador desistiu à última hora) reabre a votação como se o jogo
+  // fosse aberto agora (véspera depois das 19:00 → 23:59; no dia → 15:00 ou 1 hora), em vez de escolher logo sozinha.
   function publicarOpcoes(ops) {
-    const opcoesTs = Date.now(), prazo = ops.length > 1 ? prazoVotacao(VV.ts || opcoesTs, VV.data) : null;
+    const opcoesTs = Date.now();
+    const prazo = ops.length > 1 ? Math.max(prazoVotacao(VV.ts || opcoesTs, VV.data) || 0, prazoVotacao(opcoesTs, VV.data) || 0) || null : null;
     Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo });
     X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo });
   }
