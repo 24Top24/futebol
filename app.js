@@ -1,5 +1,5 @@
-import { DB, novoToken, novoPin } from './db.js?v=57';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=39';
+import { DB, novoToken, novoPin } from './db.js?v=58';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=40';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=41';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
@@ -8,6 +8,7 @@ import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao,
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { dnaJogo } from './conquistas.js?v=6';
+import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=1';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
 
@@ -321,8 +322,9 @@ async function inicioEu(eu, { todos, res, games, vivo, votar }) {
   }
   const mes = htmlDesafioMes(res, games, eu, { fisPorJogo: fis });
   const nada = !cima && !ultimo ? `<div class="cartao">${vazio('📋', 'Ainda não há equipas nem jogos teus.<br><small>O próximo jogo e os teus desafios aparecem aqui.</small>')}</div>` : '';
-  $app.innerHTML = `<div class="grelha2"><div>${cima}${nada}${ultimo}</div><aside>${mes}${votar}
+  $app.innerHTML = `<div class="grelha2"><div>${htmlAvisoInicio()}${cima}${nada}${ultimo}</div><aside>${mes}${votar}
     <div class="linha" style="justify-content:center;gap:16px;margin:8px 0"><a href="#tabela">Classificação →</a><a href="#jogos">Todos os jogos →</a></div></aside></div>`;
+  ligarAvisoInicio($app, eu, LINK, toast);   // 🔔 pede para ligar os avisos (até os ligar ou dizer «agora não»)
 }
 
 const lnkJog = (p) => (p.id ? `<a class="lnk-j" href="#jogador=${esc(p.id)}">${esc(p.nome)}</a>` : esc(p.nome));
@@ -1007,13 +1009,15 @@ function editarPerfil(eu, todos, depois = null) {
         <input id="pf-pin2" inputmode="numeric" maxlength="4" placeholder="repetir" style="max-width:120px">
         <button class="peq" id="pf-pin-ok">Mudar PIN</button></div></details>
     ${DB.demo ? '' : '<div id="pf-google" class="opcao" style="margin-top:12px"></div>'}
+    ${DB.demo ? '' : '<div id="pf-avisos" class="opcao" style="margin-top:12px"></div>'}
     <button id="pf-trocar" style="width:100%;margin-top:10px">← Não sou eu / escolher outro perfil</button>`;
   document.getElementById('pf-trocar').onclick = async () => {
-    lsDel('meu-perfil'); await DB.desligar();
+    lsDel('meu-perfil'); await desativarAvisos().catch(() => {}); await DB.desligar();
     if (await DB.minhaConta().catch(() => null)) await DB.logout();   // com conta Google, sai dela (senão voltava a entrar sozinho)
     escolherPerfil(todos);
   };
   blocoGoogle(eu);
+  ligarBlocoAvisos(document.getElementById('pf-avisos'), eu.id, LINK, toast);
   document.getElementById('pf-pin-ok').onclick = async () => {
     const a = document.getElementById('pf-pin1').value.trim(), b = document.getElementById('pf-pin2').value.trim();
     if (!/^\d{4}$/.test(a)) return toast('O PIN são 4 algarismos');
@@ -3783,6 +3787,7 @@ if (!DB.demo && !MODO_TODAS && !lsGet('meu-perfil')) {
   if (Object.keys(meus).length) await DB.entrarComPinDeFora(meus).then((id) => id && (lsSet('meu-perfil', id), lsSet('perfil-ok-' + id, '1'))).catch(() => {});
 }
 if (!MODO_TODAS) { MVP = (await DB.getPublic('mvp').catch(() => null))?.j || {}; mvpAoAbrir().catch((e) => console.error(e)); }
+if (!MODO_TODAS && !DB.demo) refrescarAvisos(lsGet('meu-perfil'), LINK);   // 🔔 já ligados: confirma o token nesta liga
 if (history.state?.n == null) history.replaceState({ n: 0 }, '');
 let profundidade = history.state.n;
 document.getElementById('voltar').onclick = () => { if (profundidade > 0) history.back(); else location.hash = paiDe(paginaDe(location.hash)); };
@@ -3906,6 +3911,8 @@ document.getElementById('ticket').onclick = abrirTicket;
 // Android/Chrome/Edge: botão "Instalar app" quando o browser deixa. iPhone: o Safari não tem botão — explica-se o caminho.
 // App instalável: o service worker só existe no site real (na cópia de demonstração não há sw.js).
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !DB.demo) navigator.serviceWorker.register('sw.js').catch((e) => console.error(e));
+// 🔔 Tocar num aviso com a app aberta: o service worker pede para ir para a página do aviso.
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.irPara) location.href = e.data.irPara; });
 // A app instalada fica aberta em memória dias a fio, por isso uma correção só chegava quando alguém a fechasse (Markinho, 04/11: reenviou
 // o ficheiro com a versão antiga e o GPS perdeu-se). Ao abrir e ao voltar à app vê se saiu versão nova e recarrega; a meio de escrever
 // ou do jogo ao vivo não mexe, e tenta na vez seguinte. Só recarrega uma vez por versão, para nunca ficar em ciclo.
