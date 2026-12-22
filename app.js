@@ -31,7 +31,9 @@ const nomeDe = (p) => p.alias || p.alcunha || p.nome;
 // Data de um jogo: o dia em que começou (a 'data' guardada pode ser a do dia em que se fizeram as equipas).
 const dataDe = (j) => (j.inicioEpoch ? new Date(j.inicioEpoch).toLocaleDateString('pt-PT') : j.data || '');
 const LOGO = { B: '<img class="logo" src="brancos.svg?v=2" alt="Brancos">', P: '<img class="logo" src="pretos.svg?v=2" alt="Pretos">' };
-const foto = (p) => (p?.fotoPropria || p?.foto ? `<img src="${p.fotoPropria || p.foto}" alt="">` : `<span class="foto0">${esc((nomeDe(p || {}) || '?')[0])}</span>`);
+// Imagens guardadas na base de dados: só se mostram as que a app cria (JPEG/PNG/WebP em base64); o resto conta como sem imagem.
+const imgOk = (s) => (typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s) ? s : '');
+const foto = (p) => { const f = imgOk(p?.fotoPropria) || imgOk(p?.foto); return f ? `<img src="${f}" alt="">` : `<span class="foto0">${esc((nomeDe(p || {}) || '?')[0])}</span>`; };
 // Partilha imagem + texto: no telemóvel abre a folha de partilha (escolhe-se o WhatsApp);
 // sem isso, copia a imagem (o texto vai em seguida) ou descarrega-a.
 async function partilharWhatsApp(png, texto, nome) {
@@ -2940,14 +2942,14 @@ async function secTickets(el) {
     ${L.map((t) => `<div class="opcao ticket ${t.estado === 'resolvido' ? 'resolvido' : ''}">
       <div class="linha" style="justify-content:space-between"><b>${t.estado === 'resolvido' ? '✔' : '🐞'} ${esc(nome(t.quem))}</b><small class="mute">${quando(t)} · ${esc(t.ecra || '')}</small></div>
       <p style="white-space:pre-wrap;margin:6px 0">${esc(t.texto)}</p>
-      ${t.foto ? `<a href="${t.foto}" target="_blank"><img src="${t.foto}" class="tk-foto" alt="Imagem do ticket"></a>` : ''}
+      ${imgOk(t.foto) ? `<a href="${imgOk(t.foto)}" target="_blank"><img src="${imgOk(t.foto)}" class="tk-foto" alt="Imagem do ticket"></a>` : ''}
       ${t.erros ? `<details class="mute"><summary>Erros técnicos da app</summary><pre>${esc(t.erros)}</pre></details>` : ''}
       <details class="mute"><summary>Telemóvel / browser</summary><small>${esc(t.ua || '')}</small></details>
-      <div class="linha" style="margin-top:6px"><button class="peq" data-tk-estado="${t.id}">${t.estado === 'resolvido' ? 'Reabrir' : '✔ Resolvido'}</button>
-        <button class="peq perigo" data-tk-del="${t.id}">Apagar</button></div></div>`).join('') || '<p class="mute">Ainda não há tickets. 🎉</p>'}`;
+      <div class="linha" style="margin-top:6px"><button class="peq" data-tk-estado="${esc(t.id)}">${t.estado === 'resolvido' ? 'Reabrir' : '✔ Resolvido'}</button>
+        <button class="peq perigo" data-tk-del="${esc(t.id)}">Apagar</button></div></div>`).join('') || '<p class="mute">Ainda não há tickets. 🎉</p>'}`;
   document.getElementById('tk-copiar')?.addEventListener('click', () => copiar(
     `Tickets da app do futebol (${abertos.length} abertos):\n\n` + abertos.map((t, i) => `#${i + 1} · ${quando(t)} · ${nome(t.quem)} · ecrã ${t.ecra || '?'}\n${t.texto}`
-      + `${t.foto ? '\n(tem imagem — ver no Admin → Tickets)' : ''}${t.erros ? `\nErros:\n${t.erros}` : ''}\nBrowser: ${t.ua || '?'}`).join('\n\n---\n\n')));
+      + `${imgOk(t.foto) ? '\n(tem imagem — ver no Admin → Tickets)' : ''}${t.erros ? `\nErros:\n${t.erros}` : ''}\nBrowser: ${t.ua || '?'}`).join('\n\n---\n\n')));
   el.querySelectorAll('[data-tk-estado]').forEach((b) => (b.onclick = async () => {
     const t = L.find((x) => x.id === b.dataset.tkEstado); const { id, ...d } = t;
     await DB.setTicket(id, { ...d, estado: t.estado === 'resolvido' ? 'aberto' : 'resolvido' }); secTickets(el);
