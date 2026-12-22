@@ -9,3 +9,7 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: '745901931186',
   appId: '1:745901931186:web:7bd7c78e5fb228e2d3a7ab',
 };
+
+// 🔔 Avisos no telemóvel (v161): endereço do Cloudflare Worker que envia as notificações (futebol-codigo/avisos-worker).
+// Vazio = a app não chama o Worker (os avisos e lembretes de 30 em 30 min continuam, se o Worker estiver publicado).
+export const AVISOS_URL = '';

@@ -1,8 +1,8 @@
 // 🔔 Avisos no telemóvel (Rui, 13/12/2026): notificações a pedir os votos (equipas e MVP).
 // Android: Chrome, com a app instalada ou não. iPhone: iOS 16.4 ou mais recente e SÓ com a app no ecrã principal
 // (Safari → Partilhar → Adicionar ao ecrã principal). A autorização só se pede num toque num botão (o iPhone obriga).
-// O token deste telemóvel fica em avisos/{uid} da liga aberta = { token, player, slug, plat, ts }; quem envia são as Cloud
-// Functions (futebol-codigo/functions), quando se abre a votação das equipas ou acaba um jogo, e os lembretes a quem falta votar.
+// O token deste telemóvel fica em avisos/{uid} da liga aberta = { token, player, slug, plat, ts }; quem envia é o Cloudflare
+// Worker grátis (futebol-codigo/avisos-worker; o Firebase fica no plano Spark), quando se abre a votação das equipas ou acaba um jogo, e os lembretes a quem falta votar.
 // Quem está em várias ligas fica registado em cada uma ao abri-la (avisos-on = '1' depois do primeiro «Ativar»).
 import { DB } from './db.js?v=58';
 
@@ -37,6 +37,7 @@ export async function ativarAvisos(player, slug) {
   if (await Notification.requestPermission() !== 'granted') return false;
   await registar(player, slug);
   lsSet('avisos-on', '1');
+  DB.avisoTeste().catch(() => {});   // «Avisos ligados ✔» neste telemóvel: confirma que chega
   return true;
 }
 
