@@ -126,7 +126,11 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
   };
   const menu = $('.lt-menu');
   const verMenu = (sim) => { menu.hidden = !sim; $('.lt-q').setAttribute('aria-expanded', String(sim)); };
-  const escolher = (x) => { clearTimeout(relEmp); relEmp = 0; alvo = x; empurroes = 0; proximo = Date.now() + 2500; tamanho(x[1]); verMenu(false); verCtl(); };
+  const escolher = (x) => {
+    clearTimeout(relEmp); relEmp = 0; alvo = x; empurroes = 0; proximo = Date.now() + 2500; tamanho(x[1]); verMenu(false); verCtl();
+    // Para descer, o YouTube continuava a mostrar o que já tinha guardado em alta: recarrega-se no mesmo segundo.
+    if (pronto && ORDEM_Q.indexOf(p.getPlaybackQuality?.()) > ORDEM_Q.indexOf(x[2])) p.loadVideoById({ videoId: yt, startSeconds: p.getCurrentTime() });
+  };
   $('.lt-q').onclick = () => {
     if (!menu.hidden) { verMenu(false); return; }
     const tem = p?.getAvailableQualityLevels?.() || [];
