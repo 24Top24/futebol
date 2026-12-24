@@ -7,7 +7,7 @@ import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js
 import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
-import { abrirLeitor } from './leitor.js?v=1';
+import { abrirLeitor } from './leitor.js?v=2';
 import { dnaJogo } from './conquistas.js?v=6';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
@@ -417,10 +417,10 @@ async function paginaJogoPub(id) {
   const dnaH = htmlDNAJogo(j, jogosC, quem, { eu: joguei ? eu : null, fisEu, fisAntes });
   const fisH = joguei ? htmlFisicoJogo(fisEu, j) : '';
   const desH = joguei ? htmlDesafiosJogo(j, eu, games.find((g) => g.id === j.gameId), { fis: fisEu }) : '';
-  // O resumo (com o ▶ de cada golo) vem primeiro; os destaques são compridos e ficam no fim (Rui, 24/12).
+  // Ordem (Rui, 24/12): posse de bola, desenrolar do jogo e logo o resumo com o ▶ de cada golo; os destaques são compridos e ficam no fim.
   $app.innerHTML = `${nav}${cab}${partilha}
     <div class="tabs jtabs" role="tablist"><button data-ja="resumo" class="on">Resumo</button><button data-ja="stats">Estatísticas</button><button data-ja="equipas">Equipas</button></div>
-    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${resumo}${statsVideoHTML(video)}${graf}${desH}${fisH}${dnaH}</div></div>
+    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${statsVideoHTML(video)}${graf}${resumo}${desH}${fisH}${dnaH}</div></div>
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
   $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));

@@ -12,11 +12,8 @@ const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
 const relogio = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const NOMES_Q = { highres: '8K', hd2880: '5K', hd2160: '4K', hd1440: '1440p', hd1080: '1080p', hd720: '720p', large: '480p', medium: '360p', small: '240p', tiny: '144p' };
 
-// Largura pedida ao YouTube: 4K; com dados móveis 1440p e com a poupança de dados ligada 720p, para não gastar o plafond.
-export function larguraLeitor(rede = navigator.connection) {
-  if (rede?.saveData) return 1280;
-  return rede?.type === 'cellular' ? 2560 : 3840;
-}
+// Largura pedida ao YouTube: sempre a máxima (4K), também com dados móveis (Rui, 24/12).
+const LARGURA = 3840;
 
 // ---------- Contas do zoom (sem DOM) ----------
 // Vista: z = zoom (1 = vídeo inteiro no ecrã); x, y = canto do vídeo no palco. W×H = palco; bw×bh = leitor em tamanho real.
@@ -47,7 +44,7 @@ function carregarYT() {
 // ini/fim (segundos): toca só esse trecho, em repetição; sem fim, toca o vídeo todo. saltos: [{ nome, s }] (golos do jogo completo).
 export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, mudo = false, saltos = [] }) {
   document.querySelector('.leitor')?.fecharLeitor?.();
-  const bw = larguraLeitor(), bh = Math.round(bw / (ar > 0 ? ar : 16 / 9));
+  const bw = LARGURA, bh = Math.round(bw / (ar > 0 ? ar : 16 / 9));
   const tactil = matchMedia('(pointer: coarse)').matches;
   const antes = document.activeElement;
   const el = document.createElement('div');
