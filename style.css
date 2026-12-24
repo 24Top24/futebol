@@ -970,7 +970,10 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .lt-cima{top:0;display:flex;align-items:center;gap:8px;background:linear-gradient(#000a,#0000)}
 .lt-baixo{bottom:0;background:linear-gradient(#0000,#000c)}
 .lt-tit{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lt-q{font-size:12px;font-weight:700;opacity:.85}
+.lt-q{font-weight:700}
+.lt-q[hidden],.lt-menu[hidden]{display:none}
+.lt-menu{position:absolute;top:56px;right:max(14px,env(safe-area-inset-right));z-index:2;display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:12px;background:#000d}
+.lt-menu .lt-b{text-align:left}
 .lt-linha{display:flex;align-items:center;gap:8px}
 .lt-pos{flex:1;min-width:60px;height:32px;margin:0;padding:0;accent-color:#e53935;touch-action:none}
 .lt-t{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
