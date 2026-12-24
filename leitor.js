@@ -148,7 +148,7 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
     if (passou > limite) {
       const presa = aTocar() && falta();
       destapar();
-      if (presa && tactil && lembrar() !== 'nao') $('.lt-pedido').hidden = false;
+      if (presa && tactil && lembrar() !== 'nao') { avisar(''); $('.lt-pedido').hidden = false; }
     }
   };
   const falta = () => {
