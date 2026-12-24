@@ -68,7 +68,7 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
     <div class="lt-menu" hidden></div>
     <div class="lt-pedido" hidden><p>O YouTube está a prender este telemóvel numa resolução baixa. Escolhe 4K uma vez e fica guardado.</p>
       <div><button class="lt-b lt-fixar">Fixar em 4K</button><button class="lt-b lt-nao">Agora não</button></div></div>
-    <div class="lt-guia" hidden><span>Toca no vídeo, depois em <b>⚙ › Qualidade › 2160p</b></span><button class="lt-b lt-pronto">Já está</button></div>
+    <div class="lt-guia" hidden><span>Toca em <b>⚙ › Qualidade › 2160p</b>. Se não vires a ⚙, toca no vídeo.</span><button class="lt-b lt-pronto">Já está</button></div>
     <div class="lt-baixo lt-ctl">${saltos.length ? '<div class="lt-saltos"></div>' : ''}
       <div class="lt-linha"><button class="lt-b lt-play" aria-label="Pausa">⏸</button><button class="lt-b lt-atras" aria-label="Recuar 5 segundos">−5 s</button>
         <input class="lt-pos" type="range" min="0" max="1000" value="0" aria-label="Posição no vídeo"><span class="lt-t">0:00</span>
@@ -117,32 +117,41 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
   };
   const tocarParar = () => { if (!pronto) return; aTocar() ? p.pauseVideo() : p.playVideo(); verCtl(); };
   const limites = () => { const b = fim > ini ? fim : p?.getDuration?.() || 0; return [fim > ini ? ini : 0, b]; };
-  const irPara = (s) => { if (!pronto) return; const [a, b] = limites(); p.seekTo(limitar(s, a, Math.max(a, b - 0.5)), true); };
+  const irPara = (s) => { if (!pronto) return; const [a, b] = limites(), alvoS = limitar(s, a, Math.max(a, b - 0.5)); if (capa) capaIni = alvoS; p.seekTo(alvoS, true); };
 
   // ----- Resolução: capa, menu e modo afinar -----
   // O YouTube arranca sempre em baixa e guarda muitos segundos assim. Por isso o golo prepara-se tapado e sem som, e só se mostra quando
   // estiver na resolução pedida: ao chegar lá recomeça-se do início (já mediu a rede e vem logo em alta). Há um limite de espera.
   const GUARDA = 'leitor-4k';   // 'sim' = já fixou neste telemóvel; 'nao' = não quer que se pergunte
   const lembrar = (k) => { try { if (k) localStorage.setItem(GUARDA, k); return localStorage.getItem(GUARDA); } catch { return null; } };
-  let capa = false, capaDesde = 0, capaBaixa = false, capaRepetiu = false, capaIni = ini;
+  let capa = false, capaDesde = 0, capaRepetiu = false, capaIni = ini;
   const tapar = (desde) => {
-    capa = !moveis; capaDesde = Date.now(); capaBaixa = capaRepetiu = false; capaIni = desde;
+    capa = !moveis; capaDesde = Date.now(); capaRepetiu = false; capaIni = desde;
     el.classList.toggle('tapado', capa);
     if (capa) { p?.mute?.(); avisar('A preparar em alta resolução… (toca para ver já)'); }
   };
   const destapar = () => {
     if (!capa) return;
     capa = false; el.classList.remove('tapado');
-    if (!mudo) { p.unMute?.(); p.setVolume?.(100); }
     avisar(tactil ? 'Afasta dois dedos ou toca duas vezes para aproximar' : 'Roda do rato ou duplo clique para aproximar; arrasta para mover', 3000);
+    if (!mudo) {
+      // O Chrome pode parar o vídeo ao ligar o som sem um toque novo: nesse caso segue mudo e o som entra no próximo toque.
+      const eu = p; p.unMute?.(); p.setVolume?.(100);
+      setTimeout(() => {
+        if (fechado || eu !== p || p.getPlayerState?.() !== 2) return;
+        p.mute(); p.playVideo(); avisar('Toca para ouvir');
+        document.addEventListener('pointerup', () => { if (!fechado && eu === p && !mudo) { p.unMute(); p.setVolume(100); avisar(''); } }, { once: true });
+      }, 400);
+    }
     verCtl();
   };
   const preparar = () => {   // corre a cada 200 ms (vigia)
     if (!capa) return;
     const passou = Date.now() - capaDesde, limite = tactil && lembrar() !== 'sim' ? 8000 : 14000;
     if (aTocar() && ORDEM_Q.includes(p.getPlaybackQuality?.())) {
-      if (falta()) capaBaixa = true;
-      else if (capaBaixa && !capaRepetiu) { capaRepetiu = true; capaBaixa = false; p.loadVideoById({ videoId: yt, startSeconds: capaIni }); return; }
+      // Com a escolha guardada, o YouTube diz logo «4K» mas a imagem ainda vem em 480p: por isso recomeça-se sempre uma vez.
+      if (falta()) { /* espera mais um pouco */ }
+      else if (!capaRepetiu) { capaRepetiu = true; p.loadVideoById({ videoId: yt, startSeconds: capaIni }); return; }
       else { destapar(); return; }
     } else if (aTocar() && passou > 3000) { destapar(); return; }   // não diz a resolução (iPhone): mostra-se
     if (passou > limite) {
