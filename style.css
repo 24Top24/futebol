@@ -979,4 +979,14 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .lt-t{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lt-b{flex:none;min-width:40px;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:#0009;color:#fff;font-size:14px;line-height:40px;text-align:center;text-decoration:none;white-space:nowrap;cursor:pointer}
 .lt-saltos{display:flex;gap:6px;overflow-x:auto;margin-bottom:6px;touch-action:pan-x pan-y;scrollbar-width:none}
+.lt-capa{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.tapado .lt-capa{opacity:1}
+.lt-pedido{position:absolute;left:50%;top:50%;z-index:3;transform:translate(-50%,-50%);width:min(420px,80%);padding:16px;border-radius:14px;background:#111e;text-align:center}
+.lt-pedido[hidden],.lt-guia[hidden]{display:none}
+.lt-pedido p{margin:0 0 12px}
+.lt-pedido div{display:flex;justify-content:center;gap:8px}
+.lt-b.lt-fixar,.lt-b.lt-pronto{background:#e53935}
+.lt-guia{position:absolute;left:0;right:0;top:0;height:52px;display:flex;align-items:center;justify-content:center;gap:14px;padding:0 14px;background:#111}
+.afina .lt-toque,.afina .lt-ctl{display:none}
+.afina .lt-video iframe{pointer-events:auto}
 .sem-ctl .lt-ctl{opacity:0;pointer-events:none}
