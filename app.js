@@ -7,7 +7,7 @@ import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js
 import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
-import { abrirLeitor } from './leitor.js?v=2';
+import { abrirLeitor } from './leitor.js?v=3';
 import { dnaJogo } from './conquistas.js?v=6';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
