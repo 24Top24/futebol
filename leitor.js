@@ -138,7 +138,7 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
       // O Chrome pode parar o vídeo ao ligar o som sem um toque novo: nesse caso segue mudo e o som entra no próximo toque.
       const eu = p; p.unMute?.(); p.setVolume?.(100);
       setTimeout(() => {
-        if (fechado || eu !== p || p.getPlayerState?.() !== 2) return;
+        if (fechado || eu !== p || [1, 3].includes(p.getPlayerState?.())) return;
         p.mute(); p.playVideo(); avisar('Toca para ouvir');
         document.addEventListener('pointerup', () => { if (!fechado && eu === p && !mudo) { p.unMute(); p.setVolume(100); avisar(''); } }, { once: true });
       }, 400);
