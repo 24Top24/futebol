@@ -7,6 +7,7 @@ import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js
 import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
+import { abrirLeitor } from './leitor.js?v=1';
 import { dnaJogo } from './conquistas.js?v=6';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
@@ -416,9 +417,10 @@ async function paginaJogoPub(id) {
   const dnaH = htmlDNAJogo(j, jogosC, quem, { eu: joguei ? eu : null, fisEu, fisAntes });
   const fisH = joguei ? htmlFisicoJogo(fisEu, j) : '';
   const desH = joguei ? htmlDesafiosJogo(j, eu, games.find((g) => g.id === j.gameId), { fis: fisEu }) : '';
-  $app.innerHTML = `${nav}${cab}${partilha}${statsVideoHTML(video)}
+  // O resumo (com o ▶ de cada golo) vem primeiro; os destaques são compridos e ficam no fim (Rui, 24/12).
+  $app.innerHTML = `${nav}${cab}${partilha}
     <div class="tabs jtabs" role="tablist"><button data-ja="resumo" class="on">Resumo</button><button data-ja="stats">Estatísticas</button><button data-ja="equipas">Equipas</button></div>
-    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${graf}${desH}${dnaH}${fisH}${resumo}</div></div>
+    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${resumo}${statsVideoHTML(video)}${graf}${desH}${fisH}${dnaH}</div></div>
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
   $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));
@@ -492,57 +494,12 @@ function graficoJogo(j, ev, dur, nome) {
     <text x="${W - m}" y="${mid - 6}" class="g-eq" text-anchor="end">BRANCOS ▲</text><text x="${W - m}" y="${mid + 14}" class="g-eq" text-anchor="end">PRETOS ▼</text></svg>`;
 }
 
-// 🎥 Um golo em loop: o vídeo do YouTube junta todos os golos do jogo; aqui toca só o trecho deste e recomeça no fim.
-let apiYT = null;
-function carregarYT() {
-  return apiYT ||= new Promise((ok) => {
-    if (window.YT?.Player) return ok(window.YT);
-    window.onYouTubeIframeAPIReady = () => ok(window.YT);
-    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
-  });
-}
-// Leitor grande (Rui, 08/12: no telemóvel ficava minúsculo): ocupa a largura toda no formato do vídeo (videos/{id}.ar, largura ÷ altura;
-// os panoramas da Insta360 são ~2,7), ⛶ para ecrã cheio e, ao rodar o telemóvel, a folha passa a ocupar o ecrã todo (CSS) e tenta o ecrã cheio.
-// Devolve o leitor do YouTube e a folha, ou null se a folha foi fechada antes de o YouTube carregar.
-async function abrirLeitor(tit, yt, ar, { ini = 0, mudo = false, nota = '', extra = '' } = {}) {
-  const { el } = abrirFolha(tit, `<div class="vg-caixa" style="--ar:${ar > 0 ? ar : 16 / 9}"><div id="vg-p"></div></div>
-    <div class="linha" style="margin-top:8px;justify-content:space-between"><span class="mute">${nota}</span>
-      <button class="peq" id="vg-fs">⛶ Ecrã cheio</button></div>${extra}`);
-  el.classList.add('folha-video');
-  const caixa = el.querySelector('.vg-caixa');
-  const cheio = () => {
-    if (document.fullscreenElement) return;
-    const pedir = caixa.requestFullscreen || caixa.webkitRequestFullscreen;
-    Promise.resolve(pedir?.call(caixa)).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
-  };
-  el.querySelector('#vg-fs').onclick = cheio;
-  const rodou = () => { if (!document.body.contains(el)) return removeEventListener('orientationchange', rodou); if (matchMedia('(orientation: landscape)').matches) cheio(); };
-  addEventListener('orientationchange', rodou);
-  const YT = await carregarYT();
-  if (!document.body.contains(el)) return null;
-  const p = new YT.Player('vg-p', { videoId: yt, playerVars: { start: Math.floor(ini), autoplay: 1, playsinline: 1, fs: 1, rel: 0, modestbranding: 1 },
-    events: { onReady: (e) => { if (mudo) e.target.mute?.(); if (ini) e.target.seekTo(ini, true); e.target.playVideo(); } } });
-  return { el, p };
-}
-async function verGolo(yt, ini, fim, ar = 0) {
-  const L = await abrirLeitor('Golo', yt, ar, { ini, mudo: true, nota: 'Repete sozinho. Roda o telemóvel para ver em grande.' });
-  if (!L) return;
-  const { el, p } = L;
-  const vigia = setInterval(() => {
-    if (!document.body.contains(el)) { clearInterval(vigia); p.destroy?.(); return; }
-    const t = p.getCurrentTime?.() ?? 0, st = p.getPlayerState?.();
-    if (t >= fim - 0.2 || st === 0 || (t > 0 && t < ini - 1)) { p.seekTo(ini, true); p.playVideo(); }
-  }, 200);
-}
-
+// 🎥 Um golo em repetição: o vídeo do YouTube junta todos os golos do jogo; aqui toca só o trecho deste (leitor.js).
+const verGolo = (yt, ini, fim, ar = 0) => abrirLeitor({ titulo: 'Golo', yt, ar, ini, fim, mudo: true });
 // 🎥 Jogo completo (Rui, 09/12): videos/{id}.jogoYoutube, no formato jogoAr, do início e sem repetir. Os botões saltam para
 // jogoGolos[i] (segundo do vídeo onde começa a jogada), pela ordem de golos.
-async function verJogo(video) {
-  const G = (video.jogoGolos || []).map(Number);
-  const L = await abrirLeitor('Jogo completo', video.jogoYoutube, Number(video.jogoAr) || 0, { nota: 'Roda o telemóvel para ver em grande.',
-    extra: G.length ? `<div class="linha vg-golos">${G.map((s, i) => (Number.isFinite(s) ? `<button class="peq" data-seg="${s}">Golo ${i + 1}</button>` : '')).join('')}</div>` : '' });
-  L?.el.querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { L.p.seekTo?.(Number(b.dataset.seg), true); L.p.playVideo?.(); }));
-}
+const verJogo = (video) => abrirLeitor({ titulo: 'Jogo completo', yt: video.jogoYoutube, ar: Number(video.jogoAr) || 0,
+  saltos: (video.jogoGolos || []).map((s, i) => ({ nome: `Golo ${i + 1}`, s: Number(s) })).filter((x) => Number.isFinite(x.s)) });
 
 // ---------- 🏆 Golo do mês (golomes.js) ----------
 async function euComSessao() {
