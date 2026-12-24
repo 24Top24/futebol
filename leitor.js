@@ -15,7 +15,7 @@ const NOMES_Q = { highres: '8K', hd2880: '5K', hd2160: '4K', hd1440: '1440p', hd
 // Largura pedida ao YouTube: sempre a máxima (4K), também com dados móveis (Rui, 24/12).
 const LARGURA = 3840;
 // Resoluções do menu: a largura do leitor que leva o YouTube a escolher cada uma.
-const RESOLUCOES = [['4K', 3840, 'hd2160'], ['1440p', 2560, 'hd1440'], ['1080p', 1920, 'hd1080'], ['720p', 1440, 'hd720'], ['480p', 800, 'large']];
+const RESOLUCOES = [['4K', 3840, 'hd2160'], ['1440p', 2560, 'hd1440'], ['1080p', 1920, 'hd1080'], ['480p', 800, 'large']];
 const ORDEM_Q = ['tiny', 'small', 'medium', 'large', 'hd720', 'hd1080', 'hd1440', 'hd2160', 'hd2880', 'highres'];
 
 // ---------- Contas do zoom (sem DOM) ----------
