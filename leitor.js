@@ -15,7 +15,7 @@ const NOMES_Q = { highres: '8K', hd2880: '5K', hd2160: '4K', hd1440: '1440p', hd
 // Largura pedida ao YouTube: sempre a máxima (4K), também com dados móveis (Rui, 24/12).
 const LARGURA = 3840;
 // Resoluções do menu: a largura do leitor que leva o YouTube a escolher cada uma.
-const RESOLUCOES = [['4K', 3840, 'hd2160'], ['1440p', 2560, 'hd1440'], ['1080p', 1920, 'hd1080'], ['720p', 1280, 'hd720'], ['480p', 800, 'large']];
+const RESOLUCOES = [['4K', 3840, 'hd2160'], ['1440p', 2560, 'hd1440'], ['1080p', 1920, 'hd1080'], ['720p', 1440, 'hd720'], ['480p', 800, 'large']];
 const ORDEM_Q = ['tiny', 'small', 'medium', 'large', 'hd720', 'hd1080', 'hd1440', 'hd2160', 'hd2880', 'highres'];
 
 // ---------- Contas do zoom (sem DOM) ----------
@@ -111,25 +111,28 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
   const limites = () => { const b = fim > ini ? fim : p?.getDuration?.() || 0; return [fim > ini ? ini : 0, b]; };
   const irPara = (s) => { if (!pronto) return; const [a, b] = limites(); p.seekTo(limitar(s, a, Math.max(a, b - 0.5)), true); };
 
-  // ----- Resolução: menu e empurrão -----
-  // O YouTube arranca em baixa e guarda muitos segundos assim, por isso num golo curto a boa podia nem chegar. Mudar o tamanho do
-  // leitor obriga-o a escolher outra vez e a trocar o que já tinha guardado: faz-se isso enquanto não chegar à resolução pedida.
-  let empurroes = 0, proximo = 0, relEmp = 0;
+  // ----- Resolução: menu e subida -----
+  // O YouTube arranca em baixa e guarda muitos segundos assim; mesmo com rede para mais, só muda quando gasta o que guardou, e num golo
+  // curto a boa podia nem chegar. Se ao fim de uns segundos a tocar ainda não estiver na resolução pedida, recarrega-se no mesmo segundo:
+  // ele já mediu a rede e recomeça logo em alta. Duas tentativas, para não andar aos soluços numa rede fraca.
+  let recargas = 0, tocouMs = 0;
   const falta = () => {
     const q = ORDEM_Q.indexOf(p?.getPlaybackQuality?.()), tem = (p?.getAvailableQualityLevels?.() || []).map((k) => ORDEM_Q.indexOf(k));
     return q >= 0 && q < Math.min(ORDEM_Q.indexOf(alvo[2]), tem.length ? Math.max(...tem) : 99);   // os vídeos antigos podem não ter 4K
   };
-  const empurrar = () => {
-    if (relEmp || empurroes >= 5 || Date.now() < proximo || !aTocar() || !falta()) return;
-    empurroes++; proximo = Date.now() + 2500 + empurroes * 1000;
-    tamanho(Math.round(alvo[1] / 2)); relEmp = setTimeout(() => { relEmp = 0; if (!fechado) tamanho(alvo[1]); }, 300);
+  const recarregar = () => { tocouMs = 0; p.loadVideoById({ videoId: yt, startSeconds: p.getCurrentTime() }); };
+  const subir = () => {   // corre a cada 200 ms (vigia)
+    if (recargas >= 2 || arrasta || !aTocar()) return;
+    tocouMs += 200;
+    if (tocouMs >= (recargas ? 6000 : 2000) && falta()) { recargas++; recarregar(); }
   };
   const menu = $('.lt-menu');
   const verMenu = (sim) => { menu.hidden = !sim; $('.lt-q').setAttribute('aria-expanded', String(sim)); };
   const escolher = (x) => {
-    clearTimeout(relEmp); relEmp = 0; alvo = x; empurroes = 0; proximo = Date.now() + 2500; tamanho(x[1]); verMenu(false); verCtl();
-    // Para descer, o YouTube continuava a mostrar o que já tinha guardado em alta: recarrega-se no mesmo segundo.
-    if (pronto && ORDEM_Q.indexOf(p.getPlaybackQuality?.()) > ORDEM_Q.indexOf(x[2])) p.loadVideoById({ videoId: yt, startSeconds: p.getCurrentTime() });
+    verMenu(false); verCtl();
+    if (x === alvo && !falta()) return;
+    alvo = x; recargas = 0; tamanho(x[1]);
+    if (pronto) recarregar();
   };
   $('.lt-q').onclick = () => {
     if (!menu.hidden) { verMenu(false); return; }
@@ -197,11 +200,11 @@ export function abrirLeitor({ titulo = 'Vídeo', yt, ar = 0, ini = 0, fim = 0, m
     $('.lt-t').textContent = `${relogio(limitar(t, a, b) - a)} / ${relogio(b - a)}`;
     const q = NOMES_Q[p.getPlaybackQuality?.()] || '';
     $('.lt-q').textContent = `${q} ▾`; $('.lt-q').hidden = !q;
-    empurrar();
+    subir();
   }, 200);
   function fechar() {
     if (fechado) return; fechado = true;
-    clearInterval(vigia); clearTimeout(relCtl); clearTimeout(relToque); clearTimeout(relEmp); clearTimeout(avisar.t);
+    clearInterval(vigia); clearTimeout(relCtl); clearTimeout(relToque); clearTimeout(avisar.t);
     document.removeEventListener('keydown', tecla); removeEventListener('resize', medir); removeEventListener('hashchange', fechar);
     for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(n, mudouCheio);
     if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {});
