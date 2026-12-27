@@ -2,6 +2,7 @@
 // Votantes não fazem login: escolhem o perfil e provam-no UMA vez com o PIN (liga o browser ao jogador).
 // Só o admin faz login (Google).
 import { FIREBASE_CONFIG } from './config.js?v=7';
+import { cartaSemGR } from './ranking.js?v=42';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
@@ -82,8 +83,8 @@ function demoDb() {
     async saveTreino(id, t, d) { ((s.treinos ||= {})[id] ||= {})[t] = d; save(); },
     async deleteTreino(id, t) { delete s.treinos?.[id]?.[t]; save(); },
     async apagarSaude(id) { delete s.saude?.[id]; delete s.treinos?.[id]; save(); },
-    async getMinhaCarta(id) { return (s.minhacarta ||= {})[id] || null; },
-    async listMinhasCartas() { return Object.entries(s.minhacarta || {}).map(([id, d]) => ({ id, ...d })); },
+    async getMinhaCarta(id) { return cartaSemGR((s.minhacarta ||= {})[id] || null); },
+    async listMinhasCartas() { return Object.entries(s.minhacarta || {}).map(([id, d]) => cartaSemGR({ id, ...d })); },
     async setMinhaCarta(id, d) { (s.minhacarta ||= {})[id] = d; save(); },
     async getVotes(id) { return s.votes[id] || null; },
     async listVotes() { return list('votes'); },
@@ -521,8 +522,8 @@ async function fireDb() {
       await deleteDoc(D('saude', id));
     },
     // O resumo físico tem listas dentro de listas (zonas, grelha), que o Firestore não aceita: guarda-se em texto (fisicoJson).
-    getMinhaCarta: async (id) => desembrulharFis(await get('minhacarta', id)),
-    listMinhasCartas: async () => (await list('minhacarta')).map(desembrulharFis),
+    getMinhaCarta: async (id) => cartaSemGR(desembrulharFis(await get('minhacarta', id))),
+    listMinhasCartas: async () => (await list('minhacarta')).map((d) => cartaSemGR(desembrulharFis(d))),
     setMinhaCarta: (id, d) => { const { fisico, ...r } = d || {}; return setDoc(D('minhacarta', id), fisico ? { ...r, fisicoJson: JSON.stringify(fisico) } : r); },
     getVotes: (id) => get('votes', id),
     listVotes: () => list('votes'),

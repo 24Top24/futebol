@@ -4,7 +4,7 @@
 //                  as minhas cartas (por liga + geral), estatísticas por liga e época, criar liga e (Rui) quem pode criar.
 //  #liga=<id>    — link de convite: abre a liga; o jogador escolhe o seu nome e entra com o PIN (como sempre).
 // A liga ativa guarda-se no telemóvel (localStorage 'liga'): vazio = Futebolada semanal, '*' = todas juntas.
-import { DB, novoPin } from './db.js?v=57';
+import { DB, novoPin } from './db.js?v=58';
 import { historico } from './conquistas.js?v=6';
 import { LIGA_PRINCIPAL, TEMAS, aplicarTema, temaEscolhido, escolherTema, epocaAtual, epocaDoJogo, nomeEpoca, idLiga, MAX_LIGAS_EXTRA } from './ligas.js?v=4';
 
@@ -197,9 +197,9 @@ export async function asMinhasCartas() {
   }
   if (!por.length) return { por, geral: null };
   const tot = por.reduce((s, x) => s + x.peso, 0);
-  const media = (f) => Math.round(por.reduce((s, x) => s + (f(x.carta) ?? 0) * x.peso, 0) / tot);
+  const media = (f) => por.reduce((s, x) => s + (f(x.carta) ?? 0) * x.peso, 0) / tot;   // as áreas são 1–10 com decimais: não arredondar
   const chaves = [...new Set(por.flatMap((x) => Object.keys(x.carta.stats || {})))];
-  return { por, geral: { overall: media((c) => c.overall), stats: Object.fromEntries(chaves.map((k) => [k, media((c) => c.stats?.[k])])), ligas: por.length } };
+  return { por, geral: { overall: Math.round(media((c) => c.overall)), stats: Object.fromEntries(chaves.map((k) => [k, media((c) => c.stats?.[k])])), ligas: por.length } };
 }
 
 // ---------- Estatísticas por liga e época ----------

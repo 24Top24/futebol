@@ -79,6 +79,19 @@ export function overallDe(stats) {
   return p ? Math.round((s / p) * 10) : null;
 }
 
+// Cartas guardadas (minhacarta) antes da v126 (02/11) têm o overall ainda com o GR, e só se regravam quando o admin dessa liga abre
+// o Admin. Por isso o número mostrado calcula-se sempre das áreas guardadas; quem só joga à baliza (posição GR) fica como está.
+const SEM_GR_DESDE = Date.UTC(2026, 10, 2, 23, 16);
+export function cartaSemGR(mc) {
+  if (!mc?.carta?.stats || mc.carta.posicao === 'GR') return mc;
+  const antiga = (mc.ts || 0) < SEM_GR_DESDE;
+  // fotos do mês e referência das setas: { ov, st } com as áreas em 0–100
+  const foto = (f) => (f?.st && f.ov != null ? { ...f, ov: overallDe(Object.fromEntries(Object.entries(f.st).map(([k, v]) => [k, v == null ? null : v / 10]))) ?? f.ov } : f);
+  return { ...mc, carta: { ...mc.carta, overall: overallDe(mc.carta.stats) ?? mc.carta.overall },
+    ...(mc.hist ? { hist: mc.hist.map((h) => (antiga || h.mes < '2026-11' ? foto(h) : h)) } : {}),
+    ...(mc.ref && antiga ? { ref: foto(mc.ref) } : {}) };
+}
+
 function percentil(arr, q) {
   if (!arr.length) return 6;
   const v = [...arr].sort((a, b) => a - b);
