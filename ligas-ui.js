@@ -326,7 +326,7 @@ function definicoesLiga(el, cfg, atual, { esc, toast, refazer }) {
     <label>Cores da liga</label><select id="ld-cor">${Object.entries(TEMAS).map(([k, t]) => `<option value="${k}" ${cfg.cor === k ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select>
     ${cfg.raiz ? '<p class="mute" style="font-size:12px">Esta liga fica pública por agora: o relógio lê as equipas sem login. Passa a poder ser privada quando o relógio entrar com conta.</p>'
       : `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ld-pub" style="width:auto" ${cfg.publico ? 'checked' : ''}> Classificação, jogos e estatísticas públicos (quem tiver o link vê)</label>`}
-    <p class="mute" style="font-size:12px">As cartas nunca são públicas: cada jogador só vê a sua.</p>
+    <p class="mute" style="font-size:12px">Cada jogador só vê a sua carta, a não ser que publiques as de todos em 🔧 Administração → Plantel e cartas → Cartas.</p>
     <button class="prim peq" id="ld-ok" style="margin-top:8px">Guardar</button>
     <p style="margin-top:14px"><b>🔗 Convite</b></p><div class="linha"><input id="ld-link" readonly value="${esc(link)}"><button class="peq" id="ld-copiar">Copiar</button></div>
     <p class="mute" style="font-size:12px">Cria os jogadores e os PINs em 🔧 Administração → Plantel (como sempre) e manda o link e o PIN a cada um.

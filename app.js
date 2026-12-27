@@ -1,5 +1,5 @@
 import { DB, novoToken, novoPin } from './db.js?v=58';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=40';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=41';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
@@ -1870,7 +1870,7 @@ async function notasDeTodasAsLigas() {
   }
   lsSet('notas-todas', String(Date.now()));
 }
-// Cartas de todos para a página Jogadores (só a Futebolada semanal): o mesmo formato de antes de 29/10 (cartaPublica lê-o).
+// Cartas de todos para a página Jogadores da liga aberta: o mesmo formato de antes de 29/10 (cartaPublica lê-o).
 function publicarCartasTodos(ps, cartas) {
   return DB.setPublic('cartas', { visivel: true, ts: Date.now(), cartas: ps.filter((p) => !p.convidado && p.ativo !== false && cartas[p.id])
     .map((p) => { const c = cartas[p.id];
@@ -1882,8 +1882,8 @@ async function publicarCartasPessoais() {
   const ativos = A.players.filter((p) => p.ativo !== false && !p.convidado);
   const cartas = calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes, A.conv);
   publicarNotasFora(cartas, A.players).catch((e) => console.error(e));   // a nota geral de cada um para as outras ligas onde joga
-  // Cartas de todos publicadas (Futebolada semanal): acompanham as cartas de agora.
-  if (!DB.ligaAtual()) DB.getPublic('cartas').then((pc) => pc?.visivel && publicarCartasTodos(A.players, cartas)).catch((e) => console.error(e));
+  // Cartas de todos publicadas nesta liga: acompanham as cartas de agora.
+  DB.getPublic('cartas').then((pc) => pc?.visivel && publicarCartasTodos(A.players, cartas)).catch((e) => console.error(e));
   const antes = Object.fromEntries((await DB.listMinhasCartas()).map((x) => [x.id, x]));
   const mes = new Date().toISOString().slice(0, 7);
   const RV = await resultadosValidos();
@@ -2670,8 +2670,8 @@ function secJogadores(el) {
       ${vista === 'votacao' ? '' : `<input id="pl-busca" type="search" placeholder="Procurar jogador…" value="${esc(A.plBusca)}" style="max-width:240px;flex:1">`}</div>
     ${vista === 'cartas' ? `<div class="cartao"><div class="cartao-tit">🃏 Mostrar as cartas</div>
       <div class="linha"><span>Cartas pessoais <span class="mute">(cada um vê só a sua, no 👤 Eu)</span>:</span><span id="cp-estado" class="mute">…</span><button class="peq" id="cp-toggle">…</button></div>
-      ${DB.ligaAtual() ? '' : '<div class="linha" style="margin-top:8px"><span>Cartas de todos <span class="mute">(página Jogadores, todos veem; votos continuam privados)</span>:</span><span id="ct-estado" class="mute">…</span><button class="peq" id="ct-toggle">…</button></div>'}
-      <p class="mute" style="font-size:12px;margin:8px 0 0">As cartas de todos nunca são públicas: cada um só vê a sua.<br>"Provisória" = menos de 3 votos numa área. "Estimada" = completada pelo nível que deste.</p></div>` : ''}
+      <div class="linha" style="margin-top:8px"><span>Cartas de todos <span class="mute">(página Jogadores, ${DB.ligaAtual() ? 'só os jogadores desta liga veem' : 'todos veem'}; votos continuam privados)</span>:</span><span id="ct-estado" class="mute">…</span><button class="peq" id="ct-toggle">…</button></div>
+      <p class="mute" style="font-size:12px;margin:8px 0 0">Com as cartas de todos privadas, cada um só vê a sua.<br>"Provisória" = menos de 3 votos numa área. "Estimada" = completada pelo nível que deste.</p></div>` : ''}
     <div id="pl-corpo"></div>
     ${vista === 'votacao' ? `<details class="cartao"><summary><b>Votos por votante</b> <span class="mute">(só tu vês)</span></summary>
       <select id="vsel" style="margin-top:10px"><option value="">— escolhe —</option>${A.votes.map((v) => `<option value="${v.id}">${esc(nomeDe(A.players.find((p) => p.id === v.voter) || { nome: '?' }))}</option>`).join('')}</select>
@@ -2708,8 +2708,8 @@ function secJogadores(el) {
   g('pl-add').onclick = () => fichaJogador(el, null, cartas);
   el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { A.plVista = b.dataset.v; secJogadores(el); }));
   if (g('pl-busca')) g('pl-busca').oninput = (e) => { A.plBusca = e.target.value; corpo(); };
-  // 👥 Cartas de todos visíveis a todos (Rui, 18/11, só na Futebolada semanal): public/cartas = { visivel, cartas }.
-  // As regras deixam qualquer um ler só quando visivel é true; ao recalcular as cartas, publicarCartasPessoais atualiza-as.
+  // 👥 Cartas de todos visíveis a todos (Rui, 18/11; em todas as ligas desde 27/12): public/cartas = { visivel, cartas }.
+  // As regras só as deixam ler quando visivel é true (nas ligas criadas, só a quem é da liga); ao recalcular as cartas, publicarCartasPessoais atualiza-as.
   if (g('ct-toggle')) {
     (async () => {
       const on = !!(await DB.getPublic('cartas').catch(() => null))?.visivel;
@@ -2719,7 +2719,7 @@ function secJogadores(el) {
       b.textContent = on ? 'Esconder' : 'Publicar para todos';
       b.className = 'peq ' + (on ? 'perigo' : 'prim');
       b.onclick = async () => {
-        if (!on && !confirm('Publicar as cartas de todos? Qualquer pessoa com o link vê o overall e as áreas de cada um.')) return;
+        if (!on && !confirm(`Publicar as cartas de todos? ${DB.ligaAtual() ? 'Todos os jogadores desta liga veem' : 'Qualquer pessoa com o link vê'} o overall e as áreas de cada um.`)) return;
         await (on ? DB.setPublic('cartas', { visivel: false, ts: Date.now() }) : publicarCartasTodos(porOvr, cartas));
         toast(on ? 'Cartas escondidas' : 'Cartas publicadas'); secJogadores(el);
       };
