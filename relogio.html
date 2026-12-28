@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070707">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Jogo do relógio</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=75">
+  <style>
+    main { max-width: 620px; margin: 0 auto; padding: 16px 16px 60px; }
+    .rl-res { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; text-align: center; margin: 6px 0 12px; }
+    .rl-res b { font-size: 46px; line-height: 1; font-variant-numeric: tabular-nums; }
+    .rl-partes { display: flex; gap: 8px; margin: 14px 0; }
+    .rl-partes i { flex: 1; height: 12px; border-radius: 6px; background: var(--bg4); }
+    .rl-partes i.ok { background: var(--vitoria); }
+    #rl-cam { position: relative; border-radius: var(--raio); overflow: hidden; background: #000; }
+    #rl-cam video { width: 100%; display: block; max-height: 60vh; object-fit: cover; }
+    .rl-grande { width: 100%; padding: 15px; font-size: 18px; margin-top: 10px; }
+    .rl-nomes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; align-items: center; margin: 8px 0; }
+    .rl-nomes small { display: block; color: var(--mute); }
+    .rl-falta { outline: 2px solid var(--amarelo); }
+    .rl-golos div { padding: 5px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+    .rl-erro { color: var(--vermelho); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main id="rl"><p class="centro">A abrir…</p></main>
+  <script type="module" src="relogio.js?v=1"></script>
+</body>
+</html>

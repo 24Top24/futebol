@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070707">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Golos pelos botões de música</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=75">
+  <style>
+    main { max-width: 620px; margin: 0 auto; padding: 16px 16px 60px; }
+    .cm-aviso { background: var(--amarelo-sub); border: 1px solid var(--amarelo); border-radius: var(--raio); padding: 12px; margin: 12px 0; }
+    .cm-placar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .cm-placar button { font-size: 72px; font-weight: 900; padding: 26px 0; border-radius: 18px; font-variant-numeric: tabular-nums; line-height: 1; }
+    .cm-placar small { display: block; font-size: 15px; font-weight: 700; margin-top: 8px; }
+    .cm-b { background: #eef1f3; color: #111; } .cm-p { background: #050505; color: #f1f1f1; border: 2px solid #555; }
+    .cm-tempo { text-align: center; font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 10px 0; }
+    .cm-g { width: 100%; padding: 15px; font-size: 18px; margin-top: 10px; }
+    .cm-golo { display: grid; grid-template-columns: 74px 1fr 1fr; gap: 8px; align-items: center; margin: 8px 0; }
+    .cm-golo select { min-width: 0; width: 100%; }
+    .cm-lista div { padding: 6px 0; border-bottom: 1px solid var(--borda); }
+  </style>
+</head>
+<body>
+  <main id="cm"><p class="centro">A abrir…</p></main>
+  <script type="module" src="comandos.js?v=1"></script>
+</body>
+</html>

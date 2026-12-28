@@ -538,6 +538,7 @@ async function fireDb() {
     listResultados: () => list('resultados'),
     // ⌚ Relógios com Google: o fit (FC, GPS) de cada proposta está à parte (só o próprio e o admin leem); quem é cada uid.
     getFitResultado: (id) => get('resultados', id, 'fit', 'dados'),
+    saveFitResultado: (id, d) => setDoc(D('resultados', id, 'fit', 'dados'), d),
     async donosRelogios() { const L0 = L() ? await listRaiz('ligas', L(), 'membros') : await listRaiz('contas'); return Object.fromEntries(L0.map((m) => [m.uid || m.id, m.player])); },
     deleteResultado: (id) => deleteDoc(D('resultados', id)),
     setChaveRelogio: (chave) => setDoc(D('segredos', 'relogio'), { chave }, { merge: true }),   // merge: guarda o dono (o relógio lê as ligas dele)
