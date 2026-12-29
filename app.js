@@ -3,8 +3,8 @@ import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVot
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
-import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=8';
-import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
+import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=9';
+import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=17';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
@@ -1406,7 +1406,7 @@ function renderPerfil(el, p, d) {
     <div data-painel="jogos" ${A.pAba === 'jogos' ? '' : 'hidden'}>${painelJogos(p, d, meus, proprio)}</div>
     <div data-painel="stats" ${A.pAba === 'stats' ? '' : 'hidden'}>${painelStats(p, S, m, proprio)}</div>
     <div data-painel="conq" id="p-conq" ${A.pAba === 'conq' ? '' : 'hidden'}>${htmlConquistas(d.res, p.id, { proprio, fisPorJogo })}</div>
-    ${proprio ? `<div data-painel="fis" ${A.pAba === 'fis' ? '' : 'hidden'}>${Object.keys(fisPorJogo).length ? htmlHeatmap(somarGrelhas(Object.values(fisPorJogo).map((f) => f?.grelha)), 'Onde andaste (todos os jogos)') : ''}<div class="cartao"><div class="cartao-tit">🩺 Dados físicos e relógio <span class="tag">🔒 privado</span></div><div id="eu-form"></div>
+    ${proprio ? `<div data-painel="fis" ${A.pAba === 'fis' ? '' : 'hidden'}>${htmlEstatFisicas(meus.map((x) => ({ id: x.id, fis: fisPorJogo[x.j.gameId || x.id] })))}${Object.keys(fisPorJogo).length ? htmlHeatmap(somarGrelhas(Object.values(fisPorJogo).map((f) => f?.grelha)), 'Onde andaste (todos os jogos)') : ''}<div class="cartao"><div class="cartao-tit">🩺 Dados físicos e relógio <span class="tag">🔒 privado</span></div><div id="eu-form"></div>
       ${blocoFisico(d.saude, d.treinos, meus.map((x) => ({ id: x.id, jogo: x.j })), false)}</div></div>` : ''}`;
   const mostrar = (k) => {
     A.pAba = k;
@@ -2927,22 +2927,33 @@ async function secTickets(el) {
 // ---------- Saúde (só leitura: os dados são de cada jogador; o admin não altera nada) ----------
 async function secSaude(el) {
   el.innerHTML = '<p class="mute">A carregar…</p>';
-  const lista = await DB.listSaude();
+  // As estatísticas novas são só para o administrador geral (o Rui); quem administra outra liga continua a ver só o que já via.
+  const geral = await DB.para(null).isAdmin(await DB.user()).catch(() => false);
+  const [lista, cartas, jogosPub] = await Promise.all([DB.listSaude(), geral ? DB.listMinhasCartas().catch(() => []) : [], DB.listJogosPub()]);
   const nome = (id) => nomeDe(A.players.find((p) => p.id === id) || { nome: '?' });
-  el.innerHTML = `<p class="mute">Só leitura. Cada jogador ativa e gere os seus dados no perfil (👤 Eu); tu não podes alterar nada.</p>
-    ${lista.length ? `<select id="sd-sel"><option value="">— escolhe o jogador (${lista.length} com dados) —</option>
-      ${lista.sort((a, b) => nome(a.id).localeCompare(nome(b.id), 'pt')).map((s) => `<option value="${s.id}">${esc(nome(s.id))}</option>`).join('')}</select>` : '<p>Ainda ninguém ativou os dados físicos.</p>'}
+  const res = lerRes(jogosPub);
+  // Quem tem dados: os que ativaram a saúde e os que têm jogos com a app do relógio (Rui, 29/12:
+  // cada um vê só os seus e ele vê os de todos).
+  const ids = [...new Set([...lista.map((x) => x.id), ...cartas.filter((c) => Object.keys(c.fisico || {}).length).map((c) => c.id)])];
+  const dados = (await Promise.all(ids.map(async (id) => {
+    const saude = lista.find((x) => x.id === id) || null, treinos = saude ? await DB.listTreinos(id).catch(() => []) : [];
+    const meus = jogosDe(id, res), fis = fisicoComTreinos(cartas.find((c) => c.id === id)?.fisico, treinos, saude, id, res);
+    return { id, saude, treinos, meus, jogos: meus.map((x) => ({ id: x.id, fis: fis[x.j.gameId || x.id] })) };
+  }))).sort((a, b) => nome(a.id).localeCompare(nome(b.id), 'pt'));
+  el.innerHTML = `<p class="mute">Só leitura. Cada jogador ativa e gere os seus dados no perfil (👤 Eu); tu não podes alterar nada. Os outros jogadores não veem isto.</p>
+    ${!geral ? '' : htmlFisicoPlantel(dados.map((d) => ({ id: d.id, nome: nome(d.id), jogos: d.jogos })))}
+    ${dados.length ? `<select id="sd-sel"><option value="">— escolhe o jogador (${dados.length} com dados) —</option>
+      ${dados.map((d) => `<option value="${esc(d.id)}">${esc(nome(d.id))}</option>`).join('')}</select>` : '<p>Ainda ninguém tem dados físicos.</p>'}
     <div id="sd-det"></div>`;
-  document.getElementById('sd-sel')?.addEventListener('change', async (e) => {
-    const id = e.target.value, det = document.getElementById('sd-det');
-    if (!id) return (det.innerHTML = '');
-    const [treinos, jogosPub] = await Promise.all([DB.listTreinos(id), DB.listJogosPub()]);
-    const saude = lista.find((s) => s.id === id);
-    const meus = jogosPub.map((r) => ({ id: r.id, jogo: JSON.parse(r.json || '{}') })).filter((r) => r.jogo.fase === 'fim'
-      && [...(r.jogo.brancos || []), ...(r.jogo.pretos || [])].some((x) => x.id === id)).sort((a, b) => (b.jogo.inicioEpoch || 0) - (a.jogo.inicioEpoch || 0));
-    det.innerHTML = blocoFisico(saude, treinos, meus, true) + meus.filter((r) => treinos.some((t) => t.jogoId === r.id))
-      .map((r) => resumoJogo(r.jogo, id, false, extraTreino(r.id, treinos, saude, true))).join('');
-  });
+  const sel = document.getElementById('sd-sel');
+  const abrir = (id) => {
+    const det = document.getElementById('sd-det'), d = dados.find((x) => x.id === id);
+    if (!d) return (det.innerHTML = '');
+    det.innerHTML = (geral ? htmlEstatFisicas(d.jogos, { admin: true }) : '') + blocoFisico(d.saude, d.treinos, d.meus.map((x) => ({ id: x.id, jogo: x.j })), true)
+      + d.meus.filter((x) => d.treinos.some((t) => t.jogoId === x.id)).map((x) => resumoJogo(x.j, id, false, extraTreino(x.id, d.treinos, d.saude, true))).join('');
+  };
+  sel?.addEventListener('change', () => abrir(sel.value));
+  el.querySelectorAll('[data-fis]').forEach((b) => (b.onclick = () => { sel.value = b.dataset.fis; abrir(sel.value); sel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
 }
 
 // ---------- Partilhar (link de colaborador) ----------
