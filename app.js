@@ -234,7 +234,7 @@ function cartoesTopo(todos, res, games, vivo, { desafiosPrimeiro = false } = {})
   const ult = [...games].sort((a, b) => (b.criado || 0) - (a.criado || 0))[0];
   let html = '', mostrado = null;
   // Equipas por escolher: ainda sem jogo ou refeitas depois de escolhidas (🔄 Refazer põe escolhida = null e guarda o gameId).
-  const porEscolher = vivo && vivo.fase === 'aberto' && (!vivo.gameId || vivo.escolhida == null);
+  const porEscolher = vivo && vivo.fase === 'aberto' && (!vivo.gameId || vivo.escolhida == null) && !vivoTerminado(vivo, res) && !diaPassou(vivo);
   if (porEscolher)
     html += `<div class="aviso"><span class="ic">📋</span><div><b>Jogo de ${esc(diaPT(vivo.data))}</b><p>Aberto por ${esc(vivo.por?.nome || '?')} — as equipas estão a ser feitas.</p>
       ${lsGet('sou-moderador') === '1' ? '<a class="btn peq prim" href="#jogo">🛡 Continuar as equipas</a>' : ''}</div></div>`;
@@ -3056,6 +3056,7 @@ function secEquipas(el, X = A.ctxEq) {
   const pub = () => { if (!VV) return; VV.sel = [...A.sel]; VV.restr = JSON.stringify(A.restr); X.publicar({ sel: VV.sel, restr: VV.restr }); };
   A.restr ||= { separar: [], juntar: [], cor: {} };
   const R = A.restr;
+  const parado = VV?.fase === 'fim' || (!X.teste && diaPassou(VV));   // jogo terminado ou de um dia que já passou: não se mexe nas equipas
   const cartas = X.cartas;
   const ativos = X.players.filter((p) => p.ativo !== false);
   const grupo = ativos.filter((p) => !p.convidado), convidados = ativos.filter((p) => p.convidado);
@@ -3434,7 +3435,7 @@ function secEquipas(el, X = A.ctxEq) {
       ${v.partilhado ? `<p class="mute">📤 Enviadas para o grupo por ${esc(v.partilhado.nome)} às ${hora(v.partilhado.ts)}.</p>` : '<p><b>⚠️ Ainda ninguém as enviou para o grupo.</b></p>'}
       <button class="${v.partilhado ? '' : 'prim'}" id="partilhar" style="width:100%;margin-bottom:8px">📤 ${v.partilhado ? 'Enviar outra vez' : 'Enviar'} para o grupo (WhatsApp)</button>
       ${v.fase === 'fim' ? (X.teste ? '<p>🧪 Teste terminado (não foi registado).</p>' : '<p>✅ Jogo terminado e registado.</p>') : '<button class="prim" id="ir-marc" style="width:100%;padding:14px;font-size:18px">⏱ Abrir o marcador</button>'}
-      ${v.fase === 'fim' ? '' : '<button class="peq" id="refazer" style="margin-top:8px">Refazer equipas</button>'}
+      ${parado ? '' : '<button class="peq" id="refazer" style="margin-top:8px">Refazer equipas</button>'}
       ${v.fase === 'fim' ? '' : `<details class="opcao" style="text-align:left;margin-top:10px"><summary><b>Não se marcou? Registar à mão</b> <span class="mute">(golos, assistências ou só o vencedor)</span></summary>
         <label>Dia em que se jogou</label><input type="date" class="pD" value="${esc(v.data || hojeLocal())}" style="width:auto">
         <label>Golos e assistências (opcional)</label><div class="gm"></div>
@@ -3469,7 +3470,10 @@ function secEquipas(el, X = A.ctxEq) {
       await X.publicar({ fase: 'fim' }); v.fase = 'fim'; escolhidas(o);
     }));
   }
-  if (VV?.opcoes?.length) {
+  if (parado) {   // só o aviso, sem nada para gerar, escolher ou votar
+    el.innerHTML = avisoTerminado(VV) + '<div id="res"></div>';
+    if (VV.fase !== 'fim' && VV.gameId && VV.opcoes?.[VV.escolhida]) escolhidas(VV.opcoes[VV.escolhida]);   // sem resultado: ainda se regista à mão
+  } else if (VV?.opcoes?.length) {
     if (VV.gameId && VV.escolhida != null && VV.opcoes[VV.escolhida]) escolhidas(VV.opcoes[VV.escolhida]);
     else mostrar(VV.opcoes.map((o) => ({ ...o })));
   }
@@ -3487,9 +3491,16 @@ async function paginaColab(K, mod = null) {
   if (!retrato) { $app.innerHTML = '<p class="centro">Este link já não é válido. Pede um novo ao Rui.</p>'; return; }
   // Moderadores: o jogo de hoje (aovivo/jogo) está igual em todos os telemóveis, em tempo real.
   if (mod && !A.offVivo) {
-    let primeiro = true;
+    let primeiro = true, vez = 0;
     A.offVivo = () => {};
-    A.offVivo = DB.ouvirAoVivo((v) => {
+    A.offVivo = DB.ouvirAoVivo(async (v) => {
+      // Já tem resultado publicado: fecha-se sozinho, para todos.
+      const n = ++vez, res = !A.teste && v && v.fase !== 'fim' ? await DB.listJogosPub().then(lerRes).catch(() => []) : [];
+      if (n !== vez || !A.offVivo) return;   // entretanto chegou uma versão mais recente, ou saiu-se do jogo
+      if (!A.teste && v && v.fase !== 'fim' && vivoTerminado(v, res)) {
+        v = { ...v, fase: 'fim' };
+        DB.setAoVivo({ fase: 'fim' }, true, 'jogo').catch((e) => console.error(e));
+      }
       A.vivo = v;
       if (primeiro) { primeiro = false; return paginaColab(K, mod); }
       aoVivoMudou(K, mod);
@@ -3522,7 +3533,9 @@ async function paginaColab(K, mod = null) {
     let carregarJa = A.carregarJa; A.carregarJa = false;
     // Moderador: as equipas escolhidas entram sozinhas no marcador (se este telemóvel não estiver a meio de outro jogo).
     const local = (() => { try { return JSON.parse(localStorage.getItem(lsMarcador())); } catch { return null; } })();
-    if (mod && V?.gameId && local?.gameId !== V.gameId) carregarJa = true;
+    if (mod && !A.teste && V?.fase === 'fim' && (!local || local.fase === 'prep' || (local.gameId !== V.gameId && local.fase === 'fim')))
+      return void (sec.innerHTML = avisoTerminado(V));   // não se volta a marcar por cima de um jogo com resultado
+    if (mod && V?.gameId && V.fase !== 'fim' && local?.gameId !== V.gameId) carregarJa = true;
     return paginaMarcador({ el: sec, carregarEquipas: ultimasEquipas, carregarJa, ls: lsMarcador(), teste: !!(mod && A.teste),
       enviar: async (id, jogo) => {
         if (mod && A.teste) return;   // jogo de teste: não vai para os resultados
@@ -3576,6 +3589,33 @@ async function paginaColab(K, mod = null) {
 A.teste = lsGet('mod-teste') === '1';
 const docVivo = () => (A.teste ? 'teste' : 'jogo');
 const lsMarcador = () => (A.teste ? 'futebol-marcador-teste' : 'futebol-marcador-jogo');
+// Jogo com resultado publicado = terminado, mesmo que ninguém o tenha fechado no 🛡 (Rui, 29/12: o jogo de 23/12, marcado no
+// relógio, ficou aberto e as equipas da semana seguinte foram feitas em cima dele). res = lerRes(jogos públicos).
+// Um jogo a ser marcado agora no telemóvel (fase 'jogo', no próprio dia) não se fecha: o relógio pode ter enviado só uma parte.
+function vivoTerminado(v, res) {
+  if (!v || !v.fase || v.fase === 'fim') return v?.fase === 'fim';
+  if (v.fase === 'jogo' && !(v.data < hojeLocal())) return false;
+  return res.some(({ id, jogo: j }) => (v.gameId && (j.gameId === v.gameId || id === v.gameId))
+    || (!!v.data && j.data === v.data && (j.fimEpoch || 0) > (v.ts || 0)));
+}
+// O dia do jogo passou sem resultado: ainda se regista à mão, mas já não se fazem equipas. Um jogo aberto de propósito
+// para um dia passado (aberto depois desse dia) continua a deixar.
+const diaLocal = (ts) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+const diaPassou = (v) => !!v?.data && v.data < diaLocal(Date.now()) && diaLocal(v.ts || 0) <= v.data;
+// Dia proposto ao abrir um jogo (Rui, 29/12): o próximo dia da semana em que esta liga costuma jogar (o mais comum nos últimos
+// 8 jogos; em empate, o do mais recente). Hoje conta, se ainda não houver resultado de hoje. Liga sem jogos → hoje.
+function proximoDia(res) {
+  const hoje = diaLocal(Date.now()), dia = (iso) => new Date(iso + 'T12:00:00Z');
+  const datas = res.map(({ jogo: j }) => (j.inicioEpoch ? diaLocal(j.inicioEpoch) : /^\d{4}-\d\d-\d\d$/.test(j.data || '') ? j.data : null)).filter(Boolean).sort().reverse().slice(0, 8);
+  if (!datas.length) return hoje;
+  const n = Array(7).fill(0); for (const d of datas) n[dia(d).getUTCDay()]++;
+  const alvo = dia(datas.find((d) => n[dia(d).getUTCDay()] === Math.max(...n))).getUTCDay();
+  const x = dia(hoje); if (datas[0] === hoje) x.setUTCDate(x.getUTCDate() + 1);
+  while (x.getUTCDay() !== alvo) x.setUTCDate(x.getUTCDate() + 1);
+  return x.toISOString().slice(0, 10);
+}
+const avisoTerminado = (v) => `<div class="aviso"><span class="ic">${v.fase === 'fim' ? '✅' : '📅'}</span><div><b>Jogo de ${esc(diaPT(v.data))} ${v.fase === 'fim' ? 'terminado' : 'já passou'}</b>
+  <p>Para fazer equipas, abre um jogo novo aqui em cima.</p></div></div>`;
 function pararAoVivo() { A.offVivo?.(); A.offVivo = null; A.vivo = null; }
 // O separador 🛡 só aparece a moderadores: confirma (sem atrasar a página) e redesenha se mudou.
 // Admin da liga aberta (o Rui na raiz; nas outras ligas, quem está em admins): também faz de moderador.
@@ -3636,8 +3676,9 @@ function publicarMarcacao(j, mod) {
 // Barra do topo: o jogo de hoje (passos) e abrir um jogo novo.
 async function barraModerador(K, mod) {
   const el = document.getElementById('mod-barra'); if (!el) return;
+  const diaNovo = proximoDia(A.teste ? [] : await DB.listJogosPub().then(lerRes).catch(() => []));
   const v = A.vivo;
-  if (!document.getElementById('mod-barra')) return;
+  if (!el.isConnected) return;
   const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '');
   const ativo = v && v.fase !== 'fim';
   let live = null; try { live = v?.live ? JSON.parse(v.live) : null; } catch {}
@@ -3657,8 +3698,8 @@ async function barraModerador(K, mod) {
       <div class="passos">${passos.map(([n, ok]) => `<span class="${ok ? 'feito' : ''}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>` : '<b>Nenhum jogo aberto.</b>'}
     <div class="linha" style="margin-top:10px;justify-content:space-between">
       <span></span>
-      ${ativo ? `<input type="date" id="mb-data2" value="${hojeLocal()}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
-    ${ativo ? '' : `<div class="linha" style="margin-top:8px"><input type="date" id="mb-data" value="${hojeLocal()}" style="width:auto"><button class="prim" id="mb-abrir">⚽ Abrir ${A.teste ? 'jogo de teste' : 'jogo novo'}</button></div>`}`;
+      ${ativo ? `<input type="date" id="mb-data2" value="${diaNovo}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
+    ${ativo ? '' : `<div class="linha" style="margin-top:8px"><input type="date" id="mb-data" value="${diaNovo}" style="width:auto"><button class="prim" id="mb-abrir">⚽ Abrir ${A.teste ? 'jogo de teste' : 'jogo novo'}</button></div>`}`;
   el.querySelector('#mb-teste').onchange = (e) => {
     A.teste = e.target.checked; lsSet('mod-teste', A.teste ? '1' : '');
     pararAoVivo(); A.colabTab = null; A.sel = new Set(); A.restr = null;
@@ -3669,11 +3710,11 @@ async function barraModerador(K, mod) {
       escolhida: null, gameId: null, partilhado: null, marcador: null, live: null, nomes: null }, false, docVivo());
     A.sel = new Set(); A.restr = null; A.colabTab = 'eq';
   };
-  el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || hojeLocal()));
+  el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || diaNovo));
   el.querySelector('#mb-novo')?.addEventListener('click', () => {
     if (v.fase === 'jogo' && !confirm('Há um jogo a ser marcado. Abrir outro mesmo assim?')) return;
     // O dia escolhe-se ao lado (Rui, 01/12: abriu-se um jogo para hoje por engano e não dava para abrir o de amanhã).
-    const dia = el.querySelector('#mb-data2')?.value || hojeLocal();
+    const dia = el.querySelector('#mb-data2')?.value || diaNovo;
     if (confirm(`Fechar o jogo de ${diaPT(v.data)} e abrir um novo para ${diaPT(dia)}?`)) abrir(dia);
   });
 }
