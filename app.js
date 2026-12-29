@@ -1,5 +1,5 @@
 import { DB, novoToken, novoPin } from './db.js?v=58';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=41';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=42';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
@@ -207,10 +207,17 @@ function cartaoJogo(o) {
 // 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; todos veem a contagem.
 // Link do Início desta liga (para pedir os votos no grupo).
 const linkLiga = () => `${location.origin}${location.pathname}${location.hash.split('/')[0] || '#'}/`;
+let emprestadosVistos = false;
 async function montarVotacao(v, todos, tentativa = 0) {
   // O Início desenha o cartão depois de outras leituras: espera (até 3 s) que o lugar do cartão exista.
   const box = document.getElementById('vot-eq');
   if (!box) { if (tentativa < 30) setTimeout(() => montarVotacao(v, todos, tentativa + 1), 100); return; }
+  // Convocado sem perfil (emprestado por um moderador): se quem abre a app é o admin, cria-lho já, para poder votar.
+  if (!emprestadosVistos && lsGet('sou-moderador') === '1' && (v.sel || []).some((id) => !todos.some((p) => p.id === id))) {
+    emprestadosVistos = true;
+    DB.user().then((u) => DB.isAdmin(u)).then((ok) => (ok ? promoverEmprestados() : 0))
+      .then((n) => n && toast(`${n} emprestado(s) passaram a jogador da liga ✔`)).catch((e) => console.error(e));
+  }
   const chave = String(v.opcoesTs), meuId = lsGet('meu-perfil');
   const [votos, ligado] = await Promise.all([DB.listVotosEquipas(chave).catch(() => []), meuId ? DB.ligacaoOk(meuId).catch(() => false) : false]);
   const eu = ligado ? todos.find((p) => p.id === meuId) || null : null;
@@ -1878,7 +1885,11 @@ function publicarCartasTodos(ps, cartas) {
 }
 async function publicarCartasPessoais() {
   notasDeTodasAsLigas().catch((e) => console.error(e));
-  promoverEmprestados().then((n) => n && toast(`${n} emprestado(s) passaram a jogador da liga ✔`)).catch((e) => console.error(e));
+  promoverEmprestados().then(async (n) => {
+    if (!n) return;
+    toast(`${n} emprestado(s) passaram a jogador da liga ✔`);
+    await recarregar(); await publicarRetrato();   // os moderadores passam a tê-los no plantel
+  }).catch((e) => console.error(e));
   const ativos = A.players.filter((p) => p.ativo !== false && !p.convidado);
   const cartas = calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes, A.conv);
   publicarNotasFora(cartas, A.players).catch((e) => console.error(e));   // a nota geral de cada um para as outras ligas onde joga
@@ -3068,7 +3079,7 @@ function secEquipas(el, X = A.ctxEq) {
   const pid = (id) => X.players.find((p) => p.id === id);
   const nm = (id) => esc(nomeDe(pid(id) || { nome: '?' }));
   const sel = [...A.sel].filter(pid);
-  const chip = (p) => `<button class="chip ${A.sel.has(p.id) ? 'on' : ''}" data-id="${p.id}">${foto(p)}${esc(nomeDe(p))}${p.soGR ? ' <span title="Só joga à baliza">🧤</span>' : ''}${p.emprestado ? ` <span title="Emprestado de outra liga: perfil próprio ao ${JOGOS_EMPRESTADO}.º jogo">🔁</span>` : ''} <small class="mute">${ovElo(p.id)}</small></button>`;
+  const chip = (p) => `<button class="chip ${A.sel.has(p.id) ? 'on' : ''}" data-id="${p.id}">${foto(p)}${esc(nomeDe(p))}${p.soGR ? ' <span title="Só joga à baliza">🧤</span>' : ''}${p.emprestado ? ` <span title="Emprestado de outra liga">🔁</span>` : ''} <small class="mute">${ovElo(p.id)}</small></button>`;
   const opts = (vazio) => `<option value="">${vazio}</option>` + sel.map((id) => `<option value="${id}">${nm(id)}</option>`).join('');
   // 🧤 Só joga à baliza NESTE jogo: por defeito o que está no plantel (players.soGR); aqui troca-se só para este jogo (R.gr).
   R.gr ||= {};
@@ -3088,7 +3099,7 @@ function secEquipas(el, X = A.ctxEq) {
       <button class="prim" id="c-add" style="margin-top:8px">Adicionar e selecionar</button>
       <p class="mute">Fica guardado para reaproveitar noutros jogos.</p></details>
     <details class="opcao" id="d-emp"><summary><b>🔁 Jogador de outra liga</b> <span class="mute">(emprestado)</span></summary>
-      <p class="mute">Entra só com a nota geral que tem nas outras ligas. Ao ${JOGOS_EMPRESTADO}.º jogo aqui passa a ter perfil próprio nesta liga.</p>
+      <p class="mute">Entra com a nota geral que tem nas outras ligas e fica com perfil próprio nesta, para votar e ver os seus jogos. Se fores moderador, o perfil é criado quando o admin abrir a app no Início.</p>
       <div id="emp-cx"><p class="mute">A carregar…</p></div></details>
     <details class="opcao" ${nOpc ? 'open' : ''}><summary><b>Opções (opcional)</b> ${nOpc ? `<span class="tag">${nOpc} ativas</span>` : '<span class="mute">por defeito nada</span>'}</summary>
       ${sel.length < 2 ? '<p class="mute">Seleciona primeiro os jogadores.</p>' : `
@@ -3131,6 +3142,8 @@ function secEquipas(el, X = A.ctxEq) {
       const id = await X.addConvidado({ nome: x.nome, alcunha: '', foto: '', ativo: true, convidado: true, nota100: x.ov ?? 60, nivel: null,
         emprestado: { pessoa: x.pessoa, ts: Date.now() }, ...(x.sinc ? { sinc: x.sinc } : {}) });
       await DB.ligarPessoa(x.pessoa, id).catch(() => {});   // fica na pessoa (👥 Contas): o histórico junta-se
+      // O admin cria-lhe já o perfil nesta liga; emprestado por um moderador, fica feito quando o admin abrir a app.
+      if (!(X.vivo && A.teste) && (await DB.isAdmin(await DB.user()).catch(() => false))) await promoverEmprestados().catch((e) => console.error(e));
       A.sel.add(id); toast(`${x.nome} emprestado ✔`); pub(); secEquipas(el, X);
     });
   };
@@ -3349,8 +3362,10 @@ function secEquipas(el, X = A.ctxEq) {
   function publicarOpcoes(ops) {
     const opcoesTs = Date.now();
     const prazo = ops.length > 1 ? Math.max(prazoVotacao(VV.ts || opcoesTs, VV.data) || 0, prazoVotacao(opcoesTs, VV.data) || 0) || null : null;
-    Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo });
-    X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo });
+    // Com os nomes: um convidado não está na lista pública de jogadores e aparecia «?» na votação (Rui, 29/12).
+    const nomes = Object.fromEntries(ops.flatMap((o) => [...o.A, ...o.B]).filter(pid).map((id) => [id, nomeDe(pid(id))]));
+    Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo, nomes });
+    X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo, nomes });
   }
   // Votação (moderador): contagem, camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
   async function votacaoMod(ops) {
