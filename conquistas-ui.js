@@ -3,7 +3,7 @@
 // resumo físico do jogo (velocidade, zonas, sprints), heatmap no campo e o cartão partilhável (imagem).
 import { dnaJogo, recordes, tendencias, sentidoEpoca, dadosCartao, medalhas, epocaDe } from './conquistas.js?v=6';
 import { textoDesafio, avaliarDesafios, desafiosMesDeGames, progressoMes, desafiosCumpridosJogos, desafiosMesCumpridos } from './desafios.js?v=5';
-import { ZONAS_VEL, LIM_KMH, ZONAS_FC, tercos } from './fisico.js?v=8';
+import { ZONAS_VEL, LIM_KMH, ZONAS_FC, tercos, estatFisicas, velMedia } from './fisico.js?v=9';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pt = (v, d = 1) => (v == null ? '–' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('pt-PT'));
@@ -55,6 +55,37 @@ export function htmlFisicoJogo(fis, j) {
       <p class="mute" style="margin:0">Este ficheiro foi lido antes de a app guardar o GPS. Para veres o mapa e a velocidade, vai a Eu → Dados físicos, edita o treino deste jogo e escolhe outra vez o ficheiro do relógio.</p></section>` : fis.temGps === false ? `<section class="cartao"><div class="cartao-tit">🗺️ Onde andaste neste jogo</div>
       <p class="mute" style="margin:0">Este jogo foi gravado sem GPS, por isso não há mapa. Liga o GPS no relógio antes do jogo.</p></section>` : `<section class="cartao"><div class="cartao-tit">🗺️ Onde andaste neste jogo</div>
       <p class="mute" style="margin:0">Mapa de calor indisponível: o GPS não teve dados com qualidade suficiente neste jogo.${fis.gpsFraco ? ' Sem velocidade nem sprints pelo mesmo motivo, e a distância do relógio pode vir a mais.' : ''}</p></section>`}`;
+}
+
+// ---------- Estatísticas físicas de um jogador, todos os jogos (Rui, 29/12) ----------
+// jogos = [{ id, fis }] do mais recente para o mais antigo. Dados de saúde: só no perfil do próprio e, com admin, na Administração.
+export function htmlEstatFisicas(jogos, { admin = false } = {}) {
+  const L = jogos.filter((x) => x.fis), E = estatFisicas(L.map((x) => x.fis));
+  if (!E.n) return '';
+  const cx = (v, n) => `<div><b>${v}</b><span>${n}</span></div>`;
+  const tot = (E.zonas || []).reduce((a, b) => a + b, 0) || 1, pc = (z) => Math.round((z / tot) * 100);
+  const lim = ['< ' + LIM_KMH[0], `${LIM_KMH[0]}–${LIM_KMH[1]}`, `${LIM_KMH[1]}–${LIM_KMH[2]}`, `${LIM_KMH[2]}–${LIM_KMH[3]}`, '> ' + LIM_KMH[3]];
+  return `<section class="cartao fis-jogo"><div class="cartao-tit">📊 Estatísticas físicas <span class="tag">🔒 privado</span></div>
+    <p class="mute" style="font-size:12px;margin:0 0 8px">${E.n} jogo${E.n > 1 ? 's' : ''} com relógio. ${admin ? 'Só o próprio e tu veem isto.' : 'Só tu e o administrador veem isto.'}</p>
+    <div class="fis-nums">${cx(pt(E.vmax?.vmax.kmh), `km/h máxima${E.vmax?.data ? ` · ${esc(diaPT(E.vmax.data))}` : ''}`)}${cx(pt(E.vmed), 'km/h média')}${cx(pt(E.sprints), 'sprints por jogo')}
+      ${cx(pt(E.mJogo == null ? null : E.mJogo / 1000, 2), 'km por jogo')}${cx(pt(E.m / 1000), 'km no total')}${E.kcal != null ? cx(pt(E.kcal, 0), 'kcal por jogo') : ''}
+      ${E.fcMed != null ? cx(pt(E.fcMed, 0), 'bpm média') : ''}${E.fcMax != null ? cx(E.fcMax, 'bpm máximo') : ''}${E.passos != null ? cx(pt(E.passos, 0), 'passos por jogo') : ''}</div>
+    ${E.zonas ? `<div class="mute fis-leg">Tempo em cada zona de velocidade (km/h)</div><div class="zbar">${E.zonas.map((z, i) => `<i class="z${i}" style="width:${(z / tot) * 100}%"></i>`).join('')}</div>
+      <div class="zleg">${E.zonas.map((z, i) => `<span><i class="z${i}"></i>${ZONAS_VEL[i]} <small>${lim[i]} · ${pc(z)} %</small></span>`).join('')}</div>` : ''}
+    <h4>Jogo a jogo</h4><table class="fis-tab"><tr><th>Jogo</th><th>Máx.<small>km/h</small></th><th>Média<small>km/h</small></th><th>Dist.<small>km</small></th><th>Sprints</th></tr>
+      ${L.map(({ id, fis }) => `<tr><td><a class="lnk-j" href="#jogo=${esc(id)}">${esc(diaPT(fis.data))}</a></td><td>${pt(fis.vmax?.kmh)}</td><td>${pt(velMedia(fis))}</td><td>${fis.m ? pt(fis.m / 1000, 2) : '–'}</td><td>${velMedia(fis) == null ? '–' : fis.nSprints ?? 0}</td></tr>`).join('')}</table>
+    <p class="mute" style="font-size:12px;margin:8px 0 0">A média conta o jogo todo, também o tempo parado e na baliza.${E.nVel < E.n ? ' «–»: jogo sem velocidade fiável (GPS fraco ou ficheiro antigo), que não entra na média.' : ''}</p></section>`;
+}
+
+// Administração → Saúde: uma linha por jogador, com os mesmos números. Só o administrador.
+export function htmlFisicoPlantel(jogadores) {
+  const L = jogadores.map((p) => ({ ...p, E: estatFisicas(p.jogos.map((x) => x.fis)) })).filter((p) => p.E.n)
+    .sort((a, b) => (b.E.vmax?.vmax.kmh || 0) - (a.E.vmax?.vmax.kmh || 0));
+  if (!L.length) return '';
+  return `<section class="cartao"><div class="cartao-tit">📊 Dados físicos por jogador <span class="tag">🔒 só tu</span></div>
+    <table class="fis-tab"><tr><th>Jogador</th><th>Jogos</th><th>Máx.<small>km/h</small></th><th>Média<small>km/h</small></th><th>Dist.<small>km/jogo</small></th><th>Sprints<small>/jogo</small></th></tr>
+    ${L.map(({ id, nome, E }) => `<tr><td><button class="fis-abre" data-fis="${esc(id)}">${esc(nome)}</button></td><td>${E.n}</td><td>${pt(E.vmax?.vmax.kmh)}</td><td>${pt(E.vmed)}</td><td>${E.mJogo ? pt(E.mJogo / 1000, 2) : '–'}</td><td>${pt(E.sprints)}</td></tr>`).join('')}</table>
+    <p class="mute" style="font-size:12px;margin:8px 0 0">Toca num nome para veres jogo a jogo. Marcas de relógio diferentes medem de forma diferente: compara com cuidado.</p></section>`;
 }
 
 // ❤ Frequência cardíaca do jogo: média, máxima, zonas; e calorias e passos (Rui, 02/11).
