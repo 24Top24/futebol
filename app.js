@@ -1,12 +1,13 @@
-import { DB, novoToken, novoPin } from './db.js?v=58';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, JOGOS_EMPRESTADO } from './ligas-ui.js?v=40';
+import { DB, novoToken, novoPin } from './db.js?v=61';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=44';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
-import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=41';
-import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
-import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=8';
-import { htmlDNAJogo, htmlFisicoJogo, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=16';
-import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
+import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
+import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
+import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=10';
+import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=18';
+import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=4';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
+import { abrirLeitor } from './leitor.js?v=5';
 import { dnaJogo } from './conquistas.js?v=6';
 import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=1';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
@@ -204,13 +205,20 @@ function cartaoJogo(o) {
 
 // Cartões do topo (Início e Jogos): jogo aberto à espera de equipas, e o jogo das equipas mais recentes (próximo / ao vivo / último).
 // desafiosPrimeiro: os meus desafios por cima do cartão do próximo jogo (Início do próprio).
-// 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; todos veem a contagem.
+// 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; a contagem só aparece depois de fechar.
 // Link do Início desta liga (para pedir os votos no grupo).
 const linkLiga = () => `${location.origin}${location.pathname}${location.hash.split('/')[0] || '#'}/`;
+let emprestadosVistos = false;
 async function montarVotacao(v, todos, tentativa = 0) {
   // O Início desenha o cartão depois de outras leituras: espera (até 3 s) que o lugar do cartão exista.
   const box = document.getElementById('vot-eq');
   if (!box) { if (tentativa < 30) setTimeout(() => montarVotacao(v, todos, tentativa + 1), 100); return; }
+  // Convocado sem perfil (emprestado por um moderador): se quem abre a app é o admin, cria-lho já, para poder votar.
+  if (!emprestadosVistos && lsGet('sou-moderador') === '1' && (v.sel || []).some((id) => !todos.some((p) => p.id === id))) {
+    emprestadosVistos = true;
+    DB.user().then((u) => DB.isAdmin(u)).then((ok) => (ok ? promoverEmprestados() : 0))
+      .then((n) => n && toast(`${n} emprestado(s) passaram a jogador da liga ✔`)).catch((e) => console.error(e));
+  }
   const chave = String(v.opcoesTs), meuId = lsGet('meu-perfil');
   const [votos, ligado] = await Promise.all([DB.listVotosEquipas(chave).catch(() => []), meuId ? DB.ligacaoOk(meuId).catch(() => false) : false]);
   const eu = ligado ? todos.find((p) => p.id === meuId) || null : null;
@@ -234,7 +242,7 @@ function cartoesTopo(todos, res, games, vivo, { desafiosPrimeiro = false } = {})
   const ult = [...games].sort((a, b) => (b.criado || 0) - (a.criado || 0))[0];
   let html = '', mostrado = null;
   // Equipas por escolher: ainda sem jogo ou refeitas depois de escolhidas (🔄 Refazer põe escolhida = null e guarda o gameId).
-  const porEscolher = vivo && vivo.fase === 'aberto' && (!vivo.gameId || vivo.escolhida == null);
+  const porEscolher = vivo && vivo.fase === 'aberto' && (!vivo.gameId || vivo.escolhida == null) && !vivoTerminado(vivo, res) && !diaPassou(vivo);
   if (porEscolher)
     html += `<div class="aviso"><span class="ic">📋</span><div><b>Jogo de ${esc(diaPT(vivo.data))}</b><p>Aberto por ${esc(vivo.por?.nome || '?')} — as equipas estão a ser feitas.</p>
       ${lsGet('sou-moderador') === '1' ? '<a class="btn peq prim" href="#jogo">🛡 Continuar as equipas</a>' : ''}</div></div>`;
@@ -418,9 +426,10 @@ async function paginaJogoPub(id) {
   const dnaH = htmlDNAJogo(j, jogosC, quem, { eu: joguei ? eu : null, fisEu, fisAntes });
   const fisH = joguei ? htmlFisicoJogo(fisEu, j) : '';
   const desH = joguei ? htmlDesafiosJogo(j, eu, games.find((g) => g.id === j.gameId), { fis: fisEu }) : '';
-  $app.innerHTML = `${nav}${cab}${partilha}${statsVideoHTML(video)}
+  // Ordem (Rui, 24/12): posse de bola, desenrolar do jogo e logo o resumo com o ▶ de cada golo; os destaques são compridos e ficam no fim.
+  $app.innerHTML = `${nav}${cab}${partilha}
     <div class="tabs jtabs" role="tablist"><button data-ja="resumo" class="on">Resumo</button><button data-ja="stats">Estatísticas</button><button data-ja="equipas">Equipas</button></div>
-    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${graf}${desH}${dnaH}${fisH}${resumo}</div></div>
+    <div class="jgrid"><div class="jcol"><div class="jp on" data-jp="resumo">${statsVideoHTML(video)}${graf}${resumo}${desH}${fisH}${dnaH}</div></div>
       <div class="jcol"><div class="jp" data-jp="stats">${stats}</div><div class="jp" data-jp="equipas">${equipas}</div></div></div>
     ${VISITANTE ? conviteEntrar('Com conta vês também os teus desafios, o teu físico e avalias os colegas.') : ''}`;
   $app.querySelectorAll('.vgolo').forEach((b) => b.addEventListener('click', () => verGolo(b.dataset.yt, +b.dataset.ini, +b.dataset.fim, +b.dataset.ar || 0)));
@@ -494,57 +503,12 @@ function graficoJogo(j, ev, dur, nome) {
     <text x="${W - m}" y="${mid - 6}" class="g-eq" text-anchor="end">BRANCOS ▲</text><text x="${W - m}" y="${mid + 14}" class="g-eq" text-anchor="end">PRETOS ▼</text></svg>`;
 }
 
-// 🎥 Um golo em loop: o vídeo do YouTube junta todos os golos do jogo; aqui toca só o trecho deste e recomeça no fim.
-let apiYT = null;
-function carregarYT() {
-  return apiYT ||= new Promise((ok) => {
-    if (window.YT?.Player) return ok(window.YT);
-    window.onYouTubeIframeAPIReady = () => ok(window.YT);
-    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
-  });
-}
-// Leitor grande (Rui, 08/12: no telemóvel ficava minúsculo): ocupa a largura toda no formato do vídeo (videos/{id}.ar, largura ÷ altura;
-// os panoramas da Insta360 são ~2,7), ⛶ para ecrã cheio e, ao rodar o telemóvel, a folha passa a ocupar o ecrã todo (CSS) e tenta o ecrã cheio.
-// Devolve o leitor do YouTube e a folha, ou null se a folha foi fechada antes de o YouTube carregar.
-async function abrirLeitor(tit, yt, ar, { ini = 0, mudo = false, nota = '', extra = '' } = {}) {
-  const { el } = abrirFolha(tit, `<div class="vg-caixa" style="--ar:${ar > 0 ? ar : 16 / 9}"><div id="vg-p"></div></div>
-    <div class="linha" style="margin-top:8px;justify-content:space-between"><span class="mute">${nota}</span>
-      <button class="peq" id="vg-fs">⛶ Ecrã cheio</button></div>${extra}`);
-  el.classList.add('folha-video');
-  const caixa = el.querySelector('.vg-caixa');
-  const cheio = () => {
-    if (document.fullscreenElement) return;
-    const pedir = caixa.requestFullscreen || caixa.webkitRequestFullscreen;
-    Promise.resolve(pedir?.call(caixa)).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
-  };
-  el.querySelector('#vg-fs').onclick = cheio;
-  const rodou = () => { if (!document.body.contains(el)) return removeEventListener('orientationchange', rodou); if (matchMedia('(orientation: landscape)').matches) cheio(); };
-  addEventListener('orientationchange', rodou);
-  const YT = await carregarYT();
-  if (!document.body.contains(el)) return null;
-  const p = new YT.Player('vg-p', { videoId: yt, playerVars: { start: Math.floor(ini), autoplay: 1, playsinline: 1, fs: 1, rel: 0, modestbranding: 1 },
-    events: { onReady: (e) => { if (mudo) e.target.mute?.(); if (ini) e.target.seekTo(ini, true); e.target.playVideo(); } } });
-  return { el, p };
-}
-async function verGolo(yt, ini, fim, ar = 0) {
-  const L = await abrirLeitor('Golo', yt, ar, { ini, mudo: true, nota: 'Repete sozinho. Roda o telemóvel para ver em grande.' });
-  if (!L) return;
-  const { el, p } = L;
-  const vigia = setInterval(() => {
-    if (!document.body.contains(el)) { clearInterval(vigia); p.destroy?.(); return; }
-    const t = p.getCurrentTime?.() ?? 0, st = p.getPlayerState?.();
-    if (t >= fim - 0.2 || st === 0 || (t > 0 && t < ini - 1)) { p.seekTo(ini, true); p.playVideo(); }
-  }, 200);
-}
-
+// 🎥 Um golo em repetição: o vídeo do YouTube junta todos os golos do jogo; aqui toca só o trecho deste (leitor.js).
+const verGolo = (yt, ini, fim, ar = 0) => abrirLeitor({ titulo: 'Golo', yt, ar, ini, fim, mudo: true });
 // 🎥 Jogo completo (Rui, 09/12): videos/{id}.jogoYoutube, no formato jogoAr, do início e sem repetir. Os botões saltam para
 // jogoGolos[i] (segundo do vídeo onde começa a jogada), pela ordem de golos.
-async function verJogo(video) {
-  const G = (video.jogoGolos || []).map(Number);
-  const L = await abrirLeitor('Jogo completo', video.jogoYoutube, Number(video.jogoAr) || 0, { nota: 'Roda o telemóvel para ver em grande.',
-    extra: G.length ? `<div class="linha vg-golos">${G.map((s, i) => (Number.isFinite(s) ? `<button class="peq" data-seg="${s}">Golo ${i + 1}</button>` : '')).join('')}</div>` : '' });
-  L?.el.querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { L.p.seekTo?.(Number(b.dataset.seg), true); L.p.playVideo?.(); }));
-}
+const verJogo = (video) => abrirLeitor({ titulo: 'Jogo completo', yt: video.jogoYoutube, ar: Number(video.jogoAr) || 0,
+  saltos: (video.jogoGolos || []).map((s, i) => ({ nome: `Golo ${i + 1}`, s: Number(s) })).filter((x) => Number.isFinite(x.s)) });
 
 // ---------- 🏆 Golo do mês (golomes.js) ----------
 async function euComSessao() {
@@ -1446,7 +1410,7 @@ function renderPerfil(el, p, d) {
     <div data-painel="jogos" ${A.pAba === 'jogos' ? '' : 'hidden'}>${painelJogos(p, d, meus, proprio)}</div>
     <div data-painel="stats" ${A.pAba === 'stats' ? '' : 'hidden'}>${painelStats(p, S, m, proprio)}</div>
     <div data-painel="conq" id="p-conq" ${A.pAba === 'conq' ? '' : 'hidden'}>${htmlConquistas(d.res, p.id, { proprio, fisPorJogo })}</div>
-    ${proprio ? `<div data-painel="fis" ${A.pAba === 'fis' ? '' : 'hidden'}>${Object.keys(fisPorJogo).length ? htmlHeatmap(somarGrelhas(Object.values(fisPorJogo).map((f) => f?.grelha)), 'Onde andaste (todos os jogos)') : ''}<div class="cartao"><div class="cartao-tit">🩺 Dados físicos e relógio <span class="tag">🔒 privado</span></div><div id="eu-form"></div>
+    ${proprio ? `<div data-painel="fis" ${A.pAba === 'fis' ? '' : 'hidden'}>${htmlEstatFisicas(meus.map((x) => ({ id: x.id, fis: fisPorJogo[x.j.gameId || x.id] })))}${Object.keys(fisPorJogo).length ? htmlHeatmap(somarGrelhas(Object.values(fisPorJogo).map((f) => f?.grelha)), 'Onde andaste (todos os jogos)') : ''}<div class="cartao"><div class="cartao-tit">🩺 Dados físicos e relógio <span class="tag">🔒 privado</span></div><div id="eu-form"></div>
       ${blocoFisico(d.saude, d.treinos, meus.map((x) => ({ id: x.id, jogo: x.j })), false)}</div></div>` : ''}`;
   const mostrar = (k) => {
     A.pAba = k;
@@ -1917,7 +1881,7 @@ async function notasDeTodasAsLigas() {
   }
   lsSet('notas-todas', String(Date.now()));
 }
-// Cartas de todos para a página Jogadores (só a Futebolada semanal): o mesmo formato de antes de 29/10 (cartaPublica lê-o).
+// Cartas de todos para a página Jogadores da liga aberta: o mesmo formato de antes de 29/10 (cartaPublica lê-o).
 function publicarCartasTodos(ps, cartas) {
   return DB.setPublic('cartas', { visivel: true, ts: Date.now(), cartas: ps.filter((p) => !p.convidado && p.ativo !== false && cartas[p.id])
     .map((p) => { const c = cartas[p.id];
@@ -1925,12 +1889,16 @@ function publicarCartasTodos(ps, cartas) {
 }
 async function publicarCartasPessoais() {
   notasDeTodasAsLigas().catch((e) => console.error(e));
-  promoverEmprestados().then((n) => n && toast(`${n} emprestado(s) passaram a jogador da liga ✔`)).catch((e) => console.error(e));
+  promoverEmprestados().then(async (n) => {
+    if (!n) return;
+    toast(`${n} emprestado(s) passaram a jogador da liga ✔`);
+    await recarregar(); await publicarRetrato();   // os moderadores passam a tê-los no plantel
+  }).catch((e) => console.error(e));
   const ativos = A.players.filter((p) => p.ativo !== false && !p.convidado);
   const cartas = calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes, A.conv);
   publicarNotasFora(cartas, A.players).catch((e) => console.error(e));   // a nota geral de cada um para as outras ligas onde joga
-  // Cartas de todos publicadas (Futebolada semanal): acompanham as cartas de agora.
-  if (!DB.ligaAtual()) DB.getPublic('cartas').then((pc) => pc?.visivel && publicarCartasTodos(A.players, cartas)).catch((e) => console.error(e));
+  // Cartas de todos publicadas nesta liga: acompanham as cartas de agora.
+  DB.getPublic('cartas').then((pc) => pc?.visivel && publicarCartasTodos(A.players, cartas)).catch((e) => console.error(e));
   const antes = Object.fromEntries((await DB.listMinhasCartas()).map((x) => [x.id, x]));
   const mes = new Date().toISOString().slice(0, 7);
   const RV = await resultadosValidos();
@@ -2717,8 +2685,8 @@ function secJogadores(el) {
       ${vista === 'votacao' ? '' : `<input id="pl-busca" type="search" placeholder="Procurar jogador…" value="${esc(A.plBusca)}" style="max-width:240px;flex:1">`}</div>
     ${vista === 'cartas' ? `<div class="cartao"><div class="cartao-tit">🃏 Mostrar as cartas</div>
       <div class="linha"><span>Cartas pessoais <span class="mute">(cada um vê só a sua, no 👤 Eu)</span>:</span><span id="cp-estado" class="mute">…</span><button class="peq" id="cp-toggle">…</button></div>
-      ${DB.ligaAtual() ? '' : '<div class="linha" style="margin-top:8px"><span>Cartas de todos <span class="mute">(página Jogadores, todos veem; votos continuam privados)</span>:</span><span id="ct-estado" class="mute">…</span><button class="peq" id="ct-toggle">…</button></div>'}
-      <p class="mute" style="font-size:12px;margin:8px 0 0">As cartas de todos nunca são públicas: cada um só vê a sua.<br>"Provisória" = menos de 3 votos numa área. "Estimada" = completada pelo nível que deste.</p></div>` : ''}
+      <div class="linha" style="margin-top:8px"><span>Cartas de todos <span class="mute">(página Jogadores, ${DB.ligaAtual() ? 'só os jogadores desta liga veem' : 'todos veem'}; votos continuam privados)</span>:</span><span id="ct-estado" class="mute">…</span><button class="peq" id="ct-toggle">…</button></div>
+      <p class="mute" style="font-size:12px;margin:8px 0 0">Com as cartas de todos privadas, cada um só vê a sua.<br>"Provisória" = menos de 3 votos numa área. "Estimada" = completada pelo nível que deste.</p></div>` : ''}
     <div id="pl-corpo"></div>
     ${vista === 'votacao' ? `<details class="cartao"><summary><b>Votos por votante</b> <span class="mute">(só tu vês)</span></summary>
       <select id="vsel" style="margin-top:10px"><option value="">— escolhe —</option>${A.votes.map((v) => `<option value="${v.id}">${esc(nomeDe(A.players.find((p) => p.id === v.voter) || { nome: '?' }))}</option>`).join('')}</select>
@@ -2755,8 +2723,8 @@ function secJogadores(el) {
   g('pl-add').onclick = () => fichaJogador(el, null, cartas);
   el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { A.plVista = b.dataset.v; secJogadores(el); }));
   if (g('pl-busca')) g('pl-busca').oninput = (e) => { A.plBusca = e.target.value; corpo(); };
-  // 👥 Cartas de todos visíveis a todos (Rui, 18/11, só na Futebolada semanal): public/cartas = { visivel, cartas }.
-  // As regras deixam qualquer um ler só quando visivel é true; ao recalcular as cartas, publicarCartasPessoais atualiza-as.
+  // 👥 Cartas de todos visíveis a todos (Rui, 18/11; em todas as ligas desde 27/12): public/cartas = { visivel, cartas }.
+  // As regras só as deixam ler quando visivel é true (nas ligas criadas, só a quem é da liga); ao recalcular as cartas, publicarCartasPessoais atualiza-as.
   if (g('ct-toggle')) {
     (async () => {
       const on = !!(await DB.getPublic('cartas').catch(() => null))?.visivel;
@@ -2766,7 +2734,7 @@ function secJogadores(el) {
       b.textContent = on ? 'Esconder' : 'Publicar para todos';
       b.className = 'peq ' + (on ? 'perigo' : 'prim');
       b.onclick = async () => {
-        if (!on && !confirm('Publicar as cartas de todos? Qualquer pessoa com o link vê o overall e as áreas de cada um.')) return;
+        if (!on && !confirm(`Publicar as cartas de todos? ${DB.ligaAtual() ? 'Todos os jogadores desta liga veem' : 'Qualquer pessoa com o link vê'} o overall e as áreas de cada um.`)) return;
         await (on ? DB.setPublic('cartas', { visivel: false, ts: Date.now() }) : publicarCartasTodos(porOvr, cartas));
         toast(on ? 'Cartas escondidas' : 'Cartas publicadas'); secJogadores(el);
       };
@@ -2818,10 +2786,10 @@ function votosRecebidosHTML(id, cartas) {
   const nmv = (v) => esc(nomeDe(A.players.find((p) => p.id === v.voter) || { nome: '?' }));
   const deram = A.votes.filter((v) => v.voter !== id && v.r?.[id] && !v.r[id].skip).sort((x, y) => nmv(x).localeCompare(nmv(y), 'pt'));
   const nc = A.votes.filter((v) => v.voter !== id && v.r?.[id]?.skip);
-  const media = (v) => { const n = AREAS.map((a) => v.r[id][a.k]).filter((x) => typeof x === 'number'); return n.length ? (n.reduce((a, b) => a + b, 0) / n.length).toFixed(1) : '–'; };
+  const media = (v) => { const n = AREAS.filter((a) => a.k !== 'gr').map((a) => v.r[id][a.k]).filter((x) => typeof x === 'number'); return n.length ? (n.reduce((a, b) => a + b, 0) / n.length).toFixed(1) : '–'; };
   const c = cartas[id];
   return `<p class="mute">${deram.length} votaram · ${nc.length} não conhecem${nc.length ? ` (${nc.map(nmv).join(', ')})` : ''}</p>
-    <div style="overflow-x:auto"><table><tr><th>Votante</th>${AREAS.map((a) => `<th>${a.ab}</th>`).join('')}<th>Média</th><th title="Jogos em que o votante e este jogador estiveram juntos (mesma equipa ou contra)">Jogos juntos</th><th title="Peso do voto: 1 = quem nunca aparece; até 4,5 = quem vem sempre e já jogou muitas vezes com ele">Peso</th></tr>
+    <div style="overflow-x:auto"><table><tr><th>Votante</th>${AREAS.map((a) => `<th>${a.ab}</th>`).join('')}<th title="Áreas de campo, sem GR">Média</th><th title="Jogos em que o votante e este jogador estiveram juntos (mesma equipa ou contra)">Jogos juntos</th><th title="Peso do voto: 1 = quem nunca aparece; até 4,5 = quem vem sempre e já jogou muitas vezes com ele">Peso</th></tr>
     ${deram.map((v) => { const n = A.juntos?.[v.voter]?.[id] || 0, pts = A.conv?.[v.voter]?.[id] || 0; return `<tr><td>${nmv(v)}</td>${AREAS.map((a) => `<td>${v.r[id][a.k] ?? ''}</td>`).join('')}<td><b>${media(v)}</b></td><td>${n}</td><td>×${pesoVoto2(pts, A.conv?.__jogos?.[v.voter] || 0, A.conv?.__total || 0).toFixed(1)}</td></tr>`; }).join('')}
     ${c ? `<tr><td><b>Carta</b> <small class="mute">(${c.metodo === 'modelo' ? 'modelo de avaliadores — ver «Como é calculada a carta?»' : 'média aparada e pesada'})</small></td>${AREAS.map((a) => `<td><b>${c.stats[a.k] != null ? c.stats[a.k].toFixed(1) : '–'}</b></td>`).join('')}<td><b>${c.overall ?? '–'}</b></td></tr>` : ''}</table></div>`;
 }
@@ -2963,22 +2931,33 @@ async function secTickets(el) {
 // ---------- Saúde (só leitura: os dados são de cada jogador; o admin não altera nada) ----------
 async function secSaude(el) {
   el.innerHTML = '<p class="mute">A carregar…</p>';
-  const lista = await DB.listSaude();
+  // As estatísticas novas são só para o administrador geral (o Rui); quem administra outra liga continua a ver só o que já via.
+  const geral = await DB.para(null).isAdmin(await DB.user()).catch(() => false);
+  const [lista, cartas, jogosPub] = await Promise.all([DB.listSaude(), geral ? DB.listMinhasCartas().catch(() => []) : [], DB.listJogosPub()]);
   const nome = (id) => nomeDe(A.players.find((p) => p.id === id) || { nome: '?' });
-  el.innerHTML = `<p class="mute">Só leitura. Cada jogador ativa e gere os seus dados no perfil (👤 Eu); tu não podes alterar nada.</p>
-    ${lista.length ? `<select id="sd-sel"><option value="">— escolhe o jogador (${lista.length} com dados) —</option>
-      ${lista.sort((a, b) => nome(a.id).localeCompare(nome(b.id), 'pt')).map((s) => `<option value="${s.id}">${esc(nome(s.id))}</option>`).join('')}</select>` : '<p>Ainda ninguém ativou os dados físicos.</p>'}
+  const res = lerRes(jogosPub);
+  // Quem tem dados: os que ativaram a saúde e os que têm jogos com a app do relógio (Rui, 29/12:
+  // cada um vê só os seus e ele vê os de todos).
+  const ids = [...new Set([...lista.map((x) => x.id), ...cartas.filter((c) => Object.keys(c.fisico || {}).length).map((c) => c.id)])];
+  const dados = (await Promise.all(ids.map(async (id) => {
+    const saude = lista.find((x) => x.id === id) || null, treinos = saude ? await DB.listTreinos(id).catch(() => []) : [];
+    const meus = jogosDe(id, res), fis = fisicoComTreinos(cartas.find((c) => c.id === id)?.fisico, treinos, saude, id, res);
+    return { id, saude, treinos, meus, jogos: meus.map((x) => ({ id: x.id, fis: fis[x.j.gameId || x.id] })) };
+  }))).sort((a, b) => nome(a.id).localeCompare(nome(b.id), 'pt'));
+  el.innerHTML = `<p class="mute">Só leitura. Cada jogador ativa e gere os seus dados no perfil (👤 Eu); tu não podes alterar nada. Os outros jogadores não veem isto.</p>
+    ${!geral ? '' : htmlFisicoPlantel(dados.map((d) => ({ id: d.id, nome: nome(d.id), jogos: d.jogos })))}
+    ${dados.length ? `<select id="sd-sel"><option value="">— escolhe o jogador (${dados.length} com dados) —</option>
+      ${dados.map((d) => `<option value="${esc(d.id)}">${esc(nome(d.id))}</option>`).join('')}</select>` : '<p>Ainda ninguém tem dados físicos.</p>'}
     <div id="sd-det"></div>`;
-  document.getElementById('sd-sel')?.addEventListener('change', async (e) => {
-    const id = e.target.value, det = document.getElementById('sd-det');
-    if (!id) return (det.innerHTML = '');
-    const [treinos, jogosPub] = await Promise.all([DB.listTreinos(id), DB.listJogosPub()]);
-    const saude = lista.find((s) => s.id === id);
-    const meus = jogosPub.map((r) => ({ id: r.id, jogo: JSON.parse(r.json || '{}') })).filter((r) => r.jogo.fase === 'fim'
-      && [...(r.jogo.brancos || []), ...(r.jogo.pretos || [])].some((x) => x.id === id)).sort((a, b) => (b.jogo.inicioEpoch || 0) - (a.jogo.inicioEpoch || 0));
-    det.innerHTML = blocoFisico(saude, treinos, meus, true) + meus.filter((r) => treinos.some((t) => t.jogoId === r.id))
-      .map((r) => resumoJogo(r.jogo, id, false, extraTreino(r.id, treinos, saude, true))).join('');
-  });
+  const sel = document.getElementById('sd-sel');
+  const abrir = (id) => {
+    const det = document.getElementById('sd-det'), d = dados.find((x) => x.id === id);
+    if (!d) return (det.innerHTML = '');
+    det.innerHTML = (geral ? htmlEstatFisicas(d.jogos, { admin: true }) : '') + blocoFisico(d.saude, d.treinos, d.meus.map((x) => ({ id: x.id, jogo: x.j })), true)
+      + d.meus.filter((x) => d.treinos.some((t) => t.jogoId === x.id)).map((x) => resumoJogo(x.j, id, false, extraTreino(x.id, d.treinos, d.saude, true))).join('');
+  };
+  sel?.addEventListener('change', () => abrir(sel.value));
+  el.querySelectorAll('[data-fis]').forEach((b) => (b.onclick = () => { sel.value = b.dataset.fis; abrir(sel.value); sel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
 }
 
 // ---------- Partilhar (link de colaborador) ----------
@@ -3103,6 +3082,7 @@ function secEquipas(el, X = A.ctxEq) {
   const pub = () => { if (!VV) return; VV.sel = [...A.sel]; VV.restr = JSON.stringify(A.restr); X.publicar({ sel: VV.sel, restr: VV.restr }); };
   A.restr ||= { separar: [], juntar: [], cor: {} };
   const R = A.restr;
+  const parado = VV?.fase === 'fim' || (!X.teste && diaPassou(VV));   // jogo terminado ou de um dia que já passou: não se mexe nas equipas
   const cartas = X.cartas;
   const ativos = X.players.filter((p) => p.ativo !== false);
   const grupo = ativos.filter((p) => !p.convidado), convidados = ativos.filter((p) => p.convidado);
@@ -3114,7 +3094,7 @@ function secEquipas(el, X = A.ctxEq) {
   const pid = (id) => X.players.find((p) => p.id === id);
   const nm = (id) => esc(nomeDe(pid(id) || { nome: '?' }));
   const sel = [...A.sel].filter(pid);
-  const chip = (p) => `<button class="chip ${A.sel.has(p.id) ? 'on' : ''}" data-id="${p.id}">${foto(p)}${esc(nomeDe(p))}${p.soGR ? ' <span title="Só joga à baliza">🧤</span>' : ''}${p.emprestado ? ` <span title="Emprestado de outra liga: perfil próprio ao ${JOGOS_EMPRESTADO}.º jogo">🔁</span>` : ''} <small class="mute">${ovElo(p.id)}</small></button>`;
+  const chip = (p) => `<button class="chip ${A.sel.has(p.id) ? 'on' : ''}" data-id="${p.id}">${foto(p)}${esc(nomeDe(p))}${p.soGR ? ' <span title="Só joga à baliza">🧤</span>' : ''}${p.emprestado ? ` <span title="Emprestado de outra liga">🔁</span>` : ''} <small class="mute">${ovElo(p.id)}</small></button>`;
   const opts = (vazio) => `<option value="">${vazio}</option>` + sel.map((id) => `<option value="${id}">${nm(id)}</option>`).join('');
   // 🧤 Só joga à baliza NESTE jogo: por defeito o que está no plantel (players.soGR); aqui troca-se só para este jogo (R.gr).
   R.gr ||= {};
@@ -3134,7 +3114,7 @@ function secEquipas(el, X = A.ctxEq) {
       <button class="prim" id="c-add" style="margin-top:8px">Adicionar e selecionar</button>
       <p class="mute">Fica guardado para reaproveitar noutros jogos.</p></details>
     <details class="opcao" id="d-emp"><summary><b>🔁 Jogador de outra liga</b> <span class="mute">(emprestado)</span></summary>
-      <p class="mute">Entra só com a nota geral que tem nas outras ligas. Ao ${JOGOS_EMPRESTADO}.º jogo aqui passa a ter perfil próprio nesta liga.</p>
+      <p class="mute">Entra com a nota geral que tem nas outras ligas e fica com perfil próprio nesta, para votar e ver os seus jogos. Se fores moderador, o perfil é criado quando o admin abrir a app no Início.</p>
       <div id="emp-cx"><p class="mute">A carregar…</p></div></details>
     <details class="opcao" ${nOpc ? 'open' : ''}><summary><b>Opções (opcional)</b> ${nOpc ? `<span class="tag">${nOpc} ativas</span>` : '<span class="mute">por defeito nada</span>'}</summary>
       ${sel.length < 2 ? '<p class="mute">Seleciona primeiro os jogadores.</p>' : `
@@ -3177,6 +3157,8 @@ function secEquipas(el, X = A.ctxEq) {
       const id = await X.addConvidado({ nome: x.nome, alcunha: '', foto: '', ativo: true, convidado: true, nota100: x.ov ?? 60, nivel: null,
         emprestado: { pessoa: x.pessoa, ts: Date.now() }, ...(x.sinc ? { sinc: x.sinc } : {}) });
       await DB.ligarPessoa(x.pessoa, id).catch(() => {});   // fica na pessoa (👥 Contas): o histórico junta-se
+      // O admin cria-lhe já o perfil nesta liga; emprestado por um moderador, fica feito quando o admin abrir a app.
+      if (!(X.vivo && A.teste) && (await DB.isAdmin(await DB.user()).catch(() => false))) await promoverEmprestados().catch((e) => console.error(e));
       A.sel.add(id); toast(`${x.nome} emprestado ✔`); pub(); secEquipas(el, X);
     });
   };
@@ -3395,18 +3377,27 @@ function secEquipas(el, X = A.ctxEq) {
   function publicarOpcoes(ops) {
     const opcoesTs = Date.now();
     const prazo = ops.length > 1 ? Math.max(prazoVotacao(VV.ts || opcoesTs, VV.data) || 0, prazoVotacao(opcoesTs, VV.data) || 0) || null : null;
-    Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo });
-    X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo });
+    // Com os nomes: um convidado não está na lista pública de jogadores e aparecia «?» na votação (Rui, 29/12).
+    const nomes = Object.fromEntries(ops.flatMap((o) => [...o.A, ...o.B]).filter(pid).map((id) => [id, nomeDe(pid(id))]));
+    Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo, nomes });
+    X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo, nomes });
   }
-  // Votação (moderador): contagem, camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
+  // Votação (moderador): contagem (só depois de fechar), camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
   async function votacaoMod(ops) {
     const box = g('vot-mod'); if (!box || !VV?.opcoesTs || !VV.prazo) return;
-    const votos = await DB.listVotosEquipas(String(VV.opcoesTs)).catch(() => []);
-    box.innerHTML = htmlVotacao(VV, votos, null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true, link: linkLiga() });
+    const chave = VV.opcoesTs, votos = await DB.listVotosEquipas(String(chave)).catch(() => null);
+    if (!box.isConnected || VV.opcoesTs !== chave) return;
+    box.innerHTML = htmlVotacao(VV, votos || [], null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true, link: linkLiga() });
     ligarContagem(box, () => votacaoMod(ops));
     if (Date.now() >= VV.prazo && VV.escolhida == null && !A.autoEscolha) {
       A.autoEscolha = true;
-      const k = vencedora(VV.opcoes, votos);
+      // Só escolhe com os votos e o jogo lidos agora do servidor (Rui, 30/12: um telemóvel que acordou sem rede leu «zero votos»
+      // e trocou a equipa vencedora por outra, hora e meia depois de já estar escolhida). Sem rede, tenta daqui a pouco.
+      let certos, agora;
+      try { [certos, agora] = await Promise.all([DB.listVotosEquipas(String(chave), true), DB.getAoVivo(docVivo(), true)]); }
+      catch (e) { console.error(e); A.autoEscolha = false; setTimeout(() => votacaoMod(ops).catch(console.error), 5000); return; }
+      if (!box.isConnected || !agora || agora.opcoesTs !== chave || agora.escolhida != null || agora.fase !== 'aberto' || Date.now() < (agora.prazo || 0)) return;   // já se escolheu, refez ou prolongou: o ecrã atualiza-se sozinho
+      const k = vencedora(VV.opcoes, certos);
       toast(`Votação fechada: fica a opção ${k + 1}`);
       el.querySelector(`#res [data-k="${k}"]`)?.click();
     }
@@ -3435,10 +3426,11 @@ function secEquipas(el, X = A.ctxEq) {
       const desafios = atribuirDesafios({ id: VV.gameId, brancos: o.A, pretos: o.B, criado }, outros, { relogio: X.relogio || [] });
       const desafiosMes = completarDesafiosMes(dataJ.slice(0, 7), [...o.A, ...o.B], outros, { relogio: X.relogio || [] });
       const grFixo = grFixoJogo(o);
-      const id = await X.saveGame({ data: dataJ, brancos: o.A, pretos: o.B, nomes, estado: 'marcado', criado, ladoInicio, desafios, desafiosMes, ...(grFixo ? { grFixo } : {}) }, VV.gameId || undefined);
+      const id = await X.saveGame({ data: dataJ, brancos: o.A, pretos: o.B, nomes, estado: 'marcado', criado, ladoInicio, desafios, desafiosMes, ...(grFixo ? { grFixo } : {}) }, VV.gameId || `eq${(VV.opcoesTs || criado).toString(36)}`);   // o mesmo id em todos os telemóveis: dois a escolher ao mesmo tempo não criam dois jogos
       Object.assign(VV, { escolhida: k, gameId: id, partilhado: null });
       VV.ladoInicio = ladoInicio;
-      await X.publicar({ escolhida: k, gameId: id, partilhado: null, nomes, ladoInicio });   // o marcador começa com o lado sorteado
+      VV.sala = null;   // um jogo ao vivo aberto com as equipas anteriores deixa de valer
+      await X.publicar({ escolhida: k, gameId: id, partilhado: null, nomes, ladoInicio, sala: null });   // o marcador começa com o lado sorteado
       escolhidas(o);
     }));
     el.querySelectorAll('[data-k]').forEach((b) => (b.onclick = async () => {
@@ -3481,7 +3473,7 @@ function secEquipas(el, X = A.ctxEq) {
       ${v.partilhado ? `<p class="mute">📤 Enviadas para o grupo por ${esc(v.partilhado.nome)} às ${hora(v.partilhado.ts)}.</p>` : '<p><b>⚠️ Ainda ninguém as enviou para o grupo.</b></p>'}
       <button class="${v.partilhado ? '' : 'prim'}" id="partilhar" style="width:100%;margin-bottom:8px">📤 ${v.partilhado ? 'Enviar outra vez' : 'Enviar'} para o grupo (WhatsApp)</button>
       ${v.fase === 'fim' ? (X.teste ? '<p>🧪 Teste terminado (não foi registado).</p>' : '<p>✅ Jogo terminado e registado.</p>') : '<button class="prim" id="ir-marc" style="width:100%;padding:14px;font-size:18px">⏱ Abrir o marcador</button>'}
-      ${v.fase === 'fim' ? '' : '<button class="peq" id="refazer" style="margin-top:8px">Refazer equipas</button>'}
+      ${parado ? '' : '<button class="peq" id="refazer" style="margin-top:8px">Refazer equipas</button>'}
       ${v.fase === 'fim' ? '' : `<details class="opcao" style="text-align:left;margin-top:10px"><summary><b>Não se marcou? Registar à mão</b> <span class="mute">(golos, assistências ou só o vencedor)</span></summary>
         <label>Dia em que se jogou</label><input type="date" class="pD" value="${esc(v.data || hojeLocal())}" style="width:auto">
         <label>Golos e assistências (opcional)</label><div class="gm"></div>
@@ -3516,7 +3508,10 @@ function secEquipas(el, X = A.ctxEq) {
       await X.publicar({ fase: 'fim' }); v.fase = 'fim'; escolhidas(o);
     }));
   }
-  if (VV?.opcoes?.length) {
+  if (parado) {   // só o aviso, sem nada para gerar, escolher ou votar
+    el.innerHTML = avisoTerminado(VV) + '<div id="res"></div>';
+    if (VV.fase !== 'fim' && VV.gameId && VV.opcoes?.[VV.escolhida]) escolhidas(VV.opcoes[VV.escolhida]);   // sem resultado: ainda se regista à mão
+  } else if (VV?.opcoes?.length) {
     if (VV.gameId && VV.escolhida != null && VV.opcoes[VV.escolhida]) escolhidas(VV.opcoes[VV.escolhida]);
     else mostrar(VV.opcoes.map((o) => ({ ...o })));
   }
@@ -3534,9 +3529,16 @@ async function paginaColab(K, mod = null) {
   if (!retrato) { $app.innerHTML = '<p class="centro">Este link já não é válido. Pede um novo ao Rui.</p>'; return; }
   // Moderadores: o jogo de hoje (aovivo/jogo) está igual em todos os telemóveis, em tempo real.
   if (mod && !A.offVivo) {
-    let primeiro = true;
+    let primeiro = true, vez = 0;
     A.offVivo = () => {};
-    A.offVivo = DB.ouvirAoVivo((v) => {
+    A.offVivo = DB.ouvirAoVivo(async (v) => {
+      // Já tem resultado publicado: fecha-se sozinho, para todos.
+      const n = ++vez, res = !A.teste && v && v.fase !== 'fim' ? await DB.listJogosPub().then(lerRes).catch(() => []) : [];
+      if (n !== vez || !A.offVivo) return;   // entretanto chegou uma versão mais recente, ou saiu-se do jogo
+      if (!A.teste && v && v.fase !== 'fim' && vivoTerminado(v, res)) {
+        v = { ...v, fase: 'fim' };
+        DB.setAoVivo({ fase: 'fim' }, true, 'jogo').catch((e) => console.error(e));
+      }
       A.vivo = v;
       if (primeiro) { primeiro = false; return paginaColab(K, mod); }
       aoVivoMudou(K, mod);
@@ -3546,7 +3548,7 @@ async function paginaColab(K, mod = null) {
   const V = mod ? A.vivo : null;
   // Sem jogo aberto, o moderador só vê a barra (abrir jogo).
   if (mod && !V) { $app.innerHTML = `<div class="mod-barra ${A.teste ? 'teste' : ''}" id="mod-barra"></div><p class="mute">Abre um jogo novo para fazer as equipas e marcar. Os outros moderadores veem tudo ao mesmo tempo.</p>`; return barraModerador(K, mod); }
-  A.colabTab ||=mod ? (V?.gameId && V.fase !== 'fim' ? 'marc' : 'eq') : 'marc';
+  A.colabTab ||=mod ? (temEquipas(V) && V.fase !== 'fim' ? 'marc' : 'eq') : 'marc';
   $app.innerHTML = `${mod ? `<div class="mod-barra ${A.teste ? 'teste' : ''}" id="mod-barra"></div>` : ''}<div class="tabs"><button data-ct="marc" class="${A.colabTab === 'marc' ? 'on' : ''}">⏱ Marcador do jogo</button>
     <button data-ct="eq" class="${A.colabTab === 'eq' ? 'on' : ''}">👥 Fazer equipas</button></div><div id="sec"></div>`;
   $app.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { A.colabTab = b.dataset.ct; paginaColab(K, mod); }));
@@ -3565,11 +3567,18 @@ async function paginaColab(K, mod = null) {
     const n = (id) => ({ id, nome: g.nomes?.[id] || id });
     return { id: g.id, data: g.data, brancos: (g.brancos || []).map(n), pretos: (g.pretos || []).map(n), ladoInicio: g.ladoInicio, grFixo: g.grFixo || null };
   };
+  A.ultimasEquipas = ultimasEquipas;
   if (A.colabTab === 'marc') {
     let carregarJa = A.carregarJa; A.carregarJa = false;
     // Moderador: as equipas escolhidas entram sozinhas no marcador (se este telemóvel não estiver a meio de outro jogo).
     const local = (() => { try { return JSON.parse(localStorage.getItem(lsMarcador())); } catch { return null; } })();
-    if (mod && V?.gameId && local?.gameId !== V.gameId) carregarJa = true;
+    if (mod && !A.teste && V?.fase === 'fim' && (!local || local.fase === 'prep' || (local.gameId !== V.gameId && local.fase === 'fim')))
+      return void (sec.innerHTML = avisoTerminado(V));   // não se volta a marcar por cima de um jogo com resultado
+    // Também quando o jogo é o mesmo mas as equipas mudaram: o marcador deste telemóvel ficava com as antigas (Rui, 30/12).
+    const equipasDe = `${V?.gameId}|${V?.opcoesTs}|${V?.escolhida}`;
+    if (mod && temEquipas(V) && V.fase !== 'fim' && (local?.gameId !== V.gameId || (local?.fase === 'prep' && lsGet(lsMarcador() + '-equipas') !== equipasDe))) {
+      carregarJa = true; lsSet(lsMarcador() + '-equipas', equipasDe);
+    }
     return paginaMarcador({ el: sec, carregarEquipas: ultimasEquipas, carregarJa, ls: lsMarcador(), teste: !!(mod && A.teste),
       enviar: async (id, jogo) => {
         if (mod && A.teste) return;   // jogo de teste: não vai para os resultados
@@ -3623,6 +3632,34 @@ async function paginaColab(K, mod = null) {
 A.teste = lsGet('mod-teste') === '1';
 const docVivo = () => (A.teste ? 'teste' : 'jogo');
 const lsMarcador = () => (A.teste ? 'futebol-marcador-teste' : 'futebol-marcador-jogo');
+// Jogo com resultado publicado = terminado, mesmo que ninguém o tenha fechado no 🛡 (Rui, 29/12: o jogo de 23/12, marcado no
+// relógio, ficou aberto e as equipas da semana seguinte foram feitas em cima dele). res = lerRes(jogos públicos).
+// Um jogo a ser marcado agora no telemóvel (fase 'jogo', no próprio dia) não se fecha: o relógio pode ter enviado só uma parte.
+const temEquipas = (v) => !!v?.gameId && v.escolhida != null;   // refeitas ou em votação: ainda não há equipas escolhidas
+function vivoTerminado(v, res) {
+  if (!v || !v.fase || v.fase === 'fim') return v?.fase === 'fim';
+  if (v.fase === 'jogo' && !(v.data < hojeLocal())) return false;
+  return res.some(({ id, jogo: j }) => (v.gameId && (j.gameId === v.gameId || id === v.gameId))
+    || (!!v.data && j.data === v.data && (j.fimEpoch || 0) > (v.ts || 0)));
+}
+// O dia do jogo passou sem resultado: ainda se regista à mão, mas já não se fazem equipas. Um jogo aberto de propósito
+// para um dia passado (aberto depois desse dia) continua a deixar.
+const diaLocal = (ts) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+const diaPassou = (v) => !!v?.data && v.data < diaLocal(Date.now()) && diaLocal(v.ts || 0) <= v.data;
+// Dia proposto ao abrir um jogo (Rui, 29/12): o próximo dia da semana em que esta liga costuma jogar (o mais comum nos últimos
+// 8 jogos; em empate, o do mais recente). Hoje conta, se ainda não houver resultado de hoje. Liga sem jogos → hoje.
+function proximoDia(res) {
+  const hoje = diaLocal(Date.now()), dia = (iso) => new Date(iso + 'T12:00:00Z');
+  const datas = res.map(({ jogo: j }) => (j.inicioEpoch ? diaLocal(j.inicioEpoch) : /^\d{4}-\d\d-\d\d$/.test(j.data || '') ? j.data : null)).filter(Boolean).sort().reverse().slice(0, 8);
+  if (!datas.length) return hoje;
+  const n = Array(7).fill(0); for (const d of datas) n[dia(d).getUTCDay()]++;
+  const alvo = dia(datas.find((d) => n[dia(d).getUTCDay()] === Math.max(...n))).getUTCDay();
+  const x = dia(hoje); if (datas[0] === hoje) x.setUTCDate(x.getUTCDate() + 1);
+  while (x.getUTCDay() !== alvo) x.setUTCDate(x.getUTCDate() + 1);
+  return x.toISOString().slice(0, 10);
+}
+const avisoTerminado = (v) => `<div class="aviso"><span class="ic">${v.fase === 'fim' ? '✅' : '📅'}</span><div><b>Jogo de ${esc(diaPT(v.data))} ${v.fase === 'fim' ? 'terminado' : 'já passou'}</b>
+  <p>Para fazer equipas, abre um jogo novo aqui em cima.</p></div></div>`;
 function pararAoVivo() { A.offVivo?.(); A.offVivo = null; A.vivo = null; }
 // O separador 🛡 só aparece a moderadores: confirma (sem atrasar a página) e redesenha se mudou.
 // Admin da liga aberta (o Rui na raiz; nas outras ligas, quem está em admins): também faz de moderador.
@@ -3683,13 +3720,14 @@ function publicarMarcacao(j, mod) {
 // Barra do topo: o jogo de hoje (passos) e abrir um jogo novo.
 async function barraModerador(K, mod) {
   const el = document.getElementById('mod-barra'); if (!el) return;
+  const diaNovo = proximoDia(A.teste ? [] : await DB.listJogosPub().then(lerRes).catch(() => []));
   const v = A.vivo;
-  if (!document.getElementById('mod-barra')) return;
+  if (!el.isConnected) return;
   const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '');
   const ativo = v && v.fase !== 'fim';
   let live = null; try { live = v?.live ? JSON.parse(v.live) : null; } catch {}
   const golosL = (e) => (live?.eventos || []).filter((x) => x.equipa === e).length;
-  const passos = [['Aberto', !!ativo || v?.fase === 'fim'], ['Opções', !!v?.opcoes?.length], ['Escolhidas', !!v?.gameId], ['No grupo', !!v?.partilhado],
+  const passos = [['Aberto', !!ativo || v?.fase === 'fim'], ['Opções', !!v?.opcoes?.length], ['Escolhidas', temEquipas(v)], ['No grupo', !!v?.partilhado],
     ['A jogar', v?.fase === 'jogo' || v?.fase === 'fim'], ['Fim', v?.fase === 'fim']];
   el.classList.toggle('teste', !!A.teste);
   el.innerHTML = `
@@ -3699,13 +3737,15 @@ async function barraModerador(K, mod) {
     ${v ? `<div class="linha" style="justify-content:space-between"><b>⚽ ${A.teste ? 'Teste' : 'Jogo'} de ${esc(diaPT(v.data))}</b><span class="mute">aberto por ${esc(v.por?.nome || '?')} ${hora(v.ts)}</span></div>
       ${v.fase === 'jogo' && live ? `<div style="margin-top:6px"><span class="ao-vivo"></span><b>⚪ ${golosL('B')} – ${golosL('P')} ⚫</b> <span class="mute">· marca ${esc(v.marcador?.nome || '?')}${v.marcador?.disp === MOD_DISP ? ' (este telemóvel)' : ''}</span></div>` : ''}
       ${v.fase === 'fim' && live ? `<div style="margin-top:6px">✅ Final: <b>⚪ ${golosL('B')} – ${golosL('P')} ⚫</b></div>` : ''}
-      ${v.gameId && !v.partilhado && v.fase !== 'fim' ? '<div class="mute" style="margin-top:6px">⚠️ Equipas escolhidas mas ainda ninguém as enviou para o grupo.</div>' : ''}
+      ${temEquipas(v) && !v.partilhado && v.fase !== 'fim' ? '<div class="mute" style="margin-top:6px">⚠️ Equipas escolhidas mas ainda ninguém as enviou para o grupo.</div>' : ''}
       ${v.partilhado ? `<div class="mute" style="margin-top:4px">📤 Enviadas para o grupo por ${esc(v.partilhado.nome)} ${hora(v.partilhado.ts)}</div>` : ''}
       <div class="passos">${passos.map(([n, ok]) => `<span class="${ok ? 'feito' : ''}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>` : '<b>Nenhum jogo aberto.</b>'}
+    ${(A.teste || !DB.ligaAtual()) && ativo && temEquipas(v) ? `<div style="margin-top:10px">${v.sala ? `📡 Jogo ao vivo: código <b style="font-size:20px;letter-spacing:3px">${esc(v.sala)}</b> · <a href="aovivo.html#${esc(v.sala)}" target="_blank" rel="noopener">abrir neste telemóvel</a>`
+      : `<button class="prim" id="mb-sala">📡 Marcar em vários aparelhos${A.teste ? ' (experiência)' : ''}</button>`}</div>` : ''}
     <div class="linha" style="margin-top:10px;justify-content:space-between">
       <span></span>
-      ${ativo ? `<input type="date" id="mb-data2" value="${hojeLocal()}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
-    ${ativo ? '' : `<div class="linha" style="margin-top:8px"><input type="date" id="mb-data" value="${hojeLocal()}" style="width:auto"><button class="prim" id="mb-abrir">⚽ Abrir ${A.teste ? 'jogo de teste' : 'jogo novo'}</button></div>`}`;
+      ${ativo ? `<input type="date" id="mb-data2" value="${diaNovo}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
+    ${ativo ? '' : `<div class="linha" style="margin-top:8px"><input type="date" id="mb-data" value="${diaNovo}" style="width:auto"><button class="prim" id="mb-abrir">⚽ Abrir ${A.teste ? 'jogo de teste' : 'jogo novo'}</button></div>`}`;
   el.querySelector('#mb-teste').onchange = (e) => {
     A.teste = e.target.checked; lsSet('mod-teste', A.teste ? '1' : '');
     pararAoVivo(); A.colabTab = null; A.sel = new Set(); A.restr = null;
@@ -3713,14 +3753,27 @@ async function barraModerador(K, mod) {
   };
   const abrir = async (data) => {
     await DB.setAoVivo({ fase: 'aberto', data, por: { id: mod.eu.id, nome: nomeDe(mod.eu) }, ts: Date.now(), sel: [], restr: '', opcoes: null,
-      escolhida: null, gameId: null, partilhado: null, marcador: null, live: null, nomes: null }, false, docVivo());
+      escolhida: null, gameId: null, partilhado: null, marcador: null, live: null, nomes: null, sala: null }, false, docVivo());
     A.sel = new Set(); A.restr = null; A.colabTab = 'eq';
   };
-  el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || hojeLocal()));
+  // Sala do jogo ao vivo (sala.js). A sério só na liga principal: o relógio que começa e acaba o jogo é que o manda para os resultados. Fecha sozinha ao fim de 6 horas.
+  el.querySelector('#mb-sala')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const S = await import('./sala.js?v=1'), eq = await A.ultimasEquipas(), agora = Date.now();
+      const codigo = Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => 1 + (x % 8)).join('');
+      const j = { gameId: eq.id, data: eq.data, brancos: eq.brancos, pretos: eq.pretos, minTurno: 6, rondas: 3, fase: 'prep', inicioEpoch: 0, fimEpoch: 0, pausadoEm: 0, pausaTotal: 0,
+        eventos: [], penaltis: [], turnos: [], baliza: {}, grFixo: eq.grFixo || {}, ladoInicio: eq.ladoInicio || null };
+      const s = { ap: 'criador', n: 0, itens: {} }; S.apanhar(s, j, agora); s.itens.m = { v: agora, d: s.ap, x: { teste: !!A.teste } };
+      await DB.criarSala(codigo, { criado: agora, expira: agora + 6 * 3600000, teste: !!A.teste, i: Object.fromEntries(Object.entries(s.itens).map(([k, x]) => [k, JSON.stringify(x)])) });
+      await DB.setAoVivo({ sala: codigo }, true, docVivo());
+    } catch (err) { console.error(err); toast('Não deu para abrir: ' + err.message); e.target.disabled = false; }
+  });
+  el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || diaNovo));
   el.querySelector('#mb-novo')?.addEventListener('click', () => {
     if (v.fase === 'jogo' && !confirm('Há um jogo a ser marcado. Abrir outro mesmo assim?')) return;
     // O dia escolhe-se ao lado (Rui, 01/12: abriu-se um jogo para hoje por engano e não dava para abrir o de amanhã).
-    const dia = el.querySelector('#mb-data2')?.value || hojeLocal();
+    const dia = el.querySelector('#mb-data2')?.value || diaNovo;
     if (confirm(`Fechar o jogo de ${diaPT(v.data)} e abrir um novo para ${diaPT(dia)}?`)) abrir(dia);
   });
 }

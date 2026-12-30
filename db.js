@@ -2,8 +2,9 @@
 // Votantes não fazem login: escolhem o perfil e provam-no UMA vez com o PIN (liga o browser ao jogador).
 // Só o admin faz login (Google).
 import { FIREBASE_CONFIG, AVISOS_URL } from './config.js?v=8';
+import { cartaSemGR } from './ranking.js?v=42';
 
-// 🔔 Avisa o Worker dos avisos (v162) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
+// 🔔 Avisa o Worker dos avisos (v179) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
 const avisar = (caminho, corpo) => { if (AVISOS_URL) fetch(AVISOS_URL + caminho, { method: 'POST', body: JSON.stringify(corpo), keepalive: true }).catch(() => {}); };
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -85,8 +86,8 @@ function demoDb() {
     async saveTreino(id, t, d) { ((s.treinos ||= {})[id] ||= {})[t] = d; save(); },
     async deleteTreino(id, t) { delete s.treinos?.[id]?.[t]; save(); },
     async apagarSaude(id) { delete s.saude?.[id]; delete s.treinos?.[id]; save(); },
-    async getMinhaCarta(id) { return (s.minhacarta ||= {})[id] || null; },
-    async listMinhasCartas() { return Object.entries(s.minhacarta || {}).map(([id, d]) => ({ id, ...d })); },
+    async getMinhaCarta(id) { return cartaSemGR((s.minhacarta ||= {})[id] || null); },
+    async listMinhasCartas() { return Object.entries(s.minhacarta || {}).map(([id, d]) => cartaSemGR({ id, ...d })); },
     async setMinhaCarta(id, d) { (s.minhacarta ||= {})[id] = d; save(); },
     async getVotes(id) { return s.votes[id] || null; },
     async listVotes() { return list('votes'); },
@@ -509,7 +510,8 @@ async function fireDb() {
     saveVotoJogo: (jogo, votante, d) => setDoc(D('votosJogo', jogo + '_' + votante), { ...d, jogo, votante }),
     listVotosJogo: () => list('votosJogo'),
     // 🗳 Votação das equipas (votoequipas.js): votosEquipas/{chave}_{jogador}; todos leem, cada convocado escreve o seu até ao prazo.
-    listVotosEquipas: async (chave) => (await getDocs(fs.query(Cl('votosEquipas'), fs.where('chave', '==', chave)))).docs.map((d) => ({ id: d.id, ...d.data() })),
+    // certo = lido do servidor (sem rede dá erro, em vez de uma lista vazia da memória).
+    listVotosEquipas: async (chave, certo = false) => (await (certo ? fs.getDocsFromServer : getDocs)(fs.query(Cl('votosEquipas'), fs.where('chave', '==', chave)))).docs.map((d) => ({ id: d.id, ...d.data() })),
     saveVotoEquipas: (d) => setDoc(D('votosEquipas', d.chave + '_' + d.votante), d),
     setTicket: (id, d) => setDoc(doc(db, 'tickets', id), d),
     deleteTicket: (id) => deleteDoc(doc(db, 'tickets', id)),
@@ -525,8 +527,8 @@ async function fireDb() {
       await deleteDoc(D('saude', id));
     },
     // O resumo físico tem listas dentro de listas (zonas, grelha), que o Firestore não aceita: guarda-se em texto (fisicoJson).
-    getMinhaCarta: async (id) => desembrulharFis(await get('minhacarta', id)),
-    listMinhasCartas: async () => (await list('minhacarta')).map(desembrulharFis),
+    getMinhaCarta: async (id) => cartaSemGR(desembrulharFis(await get('minhacarta', id))),
+    listMinhasCartas: async () => (await list('minhacarta')).map((d) => cartaSemGR(desembrulharFis(d))),
     setMinhaCarta: (id, d) => { const { fisico, ...r } = d || {}; return setDoc(D('minhacarta', id), fisico ? { ...r, fisicoJson: JSON.stringify(fisico) } : r); },
     getVotes: (id) => get('votes', id),
     listVotes: () => list('votes'),
@@ -541,6 +543,7 @@ async function fireDb() {
     listResultados: () => list('resultados'),
     // ⌚ Relógios com Google: o fit (FC, GPS) de cada proposta está à parte (só o próprio e o admin leem); quem é cada uid.
     getFitResultado: (id) => get('resultados', id, 'fit', 'dados'),
+    saveFitResultado: (id, d) => setDoc(D('resultados', id, 'fit', 'dados'), d),
     async donosRelogios() { const L0 = L() ? await listRaiz('ligas', L(), 'membros') : await listRaiz('contas'); return Object.fromEntries(L0.map((m) => [m.uid || m.id, m.player])); },
     deleteResultado: (id) => deleteDoc(D('resultados', id)),
     setChaveRelogio: (chave) => setDoc(D('segredos', 'relogio'), { chave }, { merge: true }),   // merge: guarda o dono (o relógio lê as ligas dele)
@@ -557,7 +560,7 @@ async function fireDb() {
     deleteJogoPub: (id) => deleteDoc(D('jogos', id)).then(mexeu),
     // Jogo de hoje ao vivo: aovivo/jogo (todos leem; escrevem moderadores e admin), em tempo real.
     // d: 'jogo' (o a sério) ou 'teste' (jogo de teste dos moderadores, não conta para nada).
-    getAoVivo: (d = 'jogo') => get('aovivo', d),
+    getAoVivo: async (d = 'jogo', certo = false) => { if (!certo) return get('aovivo', d); const x = await fs.getDocFromServer(D('aovivo', d)); return x.exists() ? x.data() : null; },
     // 🎥 Vídeo dos golos de um jogo (Futebol Lab): videos/{inicioEpoch}, na raiz (vale para todas as ligas).
     getVideo: (id) => getRaiz('videos', id),
     // 🏆 Golo do mês (golomes.js): votosGolo/{AAAA-MM}_{jogador} = { votante, mes, golos: [ids ≤ 3], ts } e favoritos/{jogador} =
@@ -570,6 +573,8 @@ async function fireDb() {
     listFavoritos: () => list('favoritos'),
     setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }).then(() => { if (d === 'jogo' && v?.opcoesTs) avisar('/equipas', { liga: L() }); }),
     ouvirAoVivo: (cb, d = 'jogo') => fs.onSnapshot(D('aovivo', d), (x) => cb(x.exists() ? x.data() : null), (e) => console.error(e)),
+    // Jogo ao vivo em vários aparelhos (sala.js): salas/{código de 6 algarismos}, na raiz. Só moderadores e admin criam; quem tem o código marca.
+    criarSala: (codigo, d) => setDoc(doc(db, 'salas', codigo), d),
     // moderacao/chave = chave do link (só moderadores com PIN e o admin leem; só o admin escreve).
     getModeracao: (d) => get('moderacao', d),
     setModeracao: (d, v) => setDoc(D('moderacao', d), v),

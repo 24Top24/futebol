@@ -220,3 +220,26 @@ export function resumoFisico(j, fit, pid, { campo = null, vmaxPessoal = null, fc
     fc: resumoFC(fit, fcMax), calorias: fit.calorias ?? null, passos: fit.passos ?? null, temGps: !!(fit.gps || []).length,
   };
 }
+
+// Estatísticas físicas de um jogador em vários jogos (lista de resumoFisico, com o que cada um tiver).
+// Velocidade média = metros ÷ tempo, os dois da mesma série (zonas): conta o tempo parado e na baliza. A do total é pesada pelo tempo
+// de cada jogo. Cada média usa só os jogos que têm esse dado (com o GPS mau não há velocidade nem sprints: não contam como zero).
+const temSerie = (f) => (f?.zonas || []).some((z) => z[0] > 0);
+const somaZ = (f, i) => f.zonas.reduce((s, z) => s + z[i], 0);
+const kmhDe = (m, s) => (s > 0 ? Math.round((m / s) * KMH * 10) / 10 : null);
+export const velMedia = (f) => (temSerie(f) ? kmhDe(somaZ(f, 1), somaZ(f, 0)) : null);
+// Jogos com menos de 1 km (o relógio falhou ou parou) ficam na lista, na máxima e no total, mas fora das médias e das zonas (Rui, 30/12).
+export const jogoCurto = (f) => (f?.m || 0) < 1000;
+export function estatFisicas(lista) {
+  const L = (lista || []).filter(Boolean), C = L.filter((f) => !jogoCurto(f)), S = C.filter(temSerie);
+  const med = (f, de = C) => { const v = de.map(f).filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const m = L.reduce((s, f) => s + (f.m || 0), 0);
+  return {
+    n: L.length, nCurtos: L.length - C.length, semVel: C.length > S.length,
+    vmax: L.reduce((b, f) => (f.vmax?.kmh > (b?.vmax.kmh || 0) ? f : b), null),
+    vmed: kmhDe(S.reduce((s, f) => s + somaZ(f, 1), 0), S.reduce((s, f) => s + somaZ(f, 0), 0)),
+    m, mJogo: med((f) => f.m), sprints: S.length ? S.reduce((s, f) => s + (f.nSprints || 0), 0) / S.length : null,
+    kcal: med((f) => f.calorias), passos: med((f) => f.passos), fcMed: med((f) => f.fc?.med), fcMax: Math.max(0, ...L.map((f) => f.fc?.max || 0)) || null,
+    zonas: S.length ? ZONAS_VEL.map((_, i) => S.reduce((s, f) => s + (f.zonas[i]?.[0] || 0), 0)) : null,
+  };
+}

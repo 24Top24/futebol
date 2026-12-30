@@ -4,7 +4,7 @@
 //                  as minhas cartas (por liga + geral), estatísticas por liga e época, criar liga e (Rui) quem pode criar.
 //  #liga=<id>    — link de convite: abre a liga; o jogador escolhe o seu nome e entra com o PIN (como sempre).
 // A liga ativa guarda-se no telemóvel (localStorage 'liga'): vazio = Futebolada semanal, '*' = todas juntas.
-import { DB, novoPin } from './db.js?v=58';
+import { DB, novoPin } from './db.js?v=61';
 import { historico } from './conquistas.js?v=6';
 import { LIGA_PRINCIPAL, TEMAS, aplicarTema, temaEscolhido, escolherTema, epocaAtual, epocaDoJogo, nomeEpoca, idLiga, MAX_LIGAS_EXTRA } from './ligas.js?v=4';
 
@@ -197,9 +197,9 @@ export async function asMinhasCartas() {
   }
   if (!por.length) return { por, geral: null };
   const tot = por.reduce((s, x) => s + x.peso, 0);
-  const media = (f) => Math.round(por.reduce((s, x) => s + (f(x.carta) ?? 0) * x.peso, 0) / tot);
+  const media = (f) => por.reduce((s, x) => s + (f(x.carta) ?? 0) * x.peso, 0) / tot;   // as áreas são 1–10 com decimais: não arredondar
   const chaves = [...new Set(por.flatMap((x) => Object.keys(x.carta.stats || {})))];
-  return { por, geral: { overall: media((c) => c.overall), stats: Object.fromEntries(chaves.map((k) => [k, media((c) => c.stats?.[k])])), ligas: por.length } };
+  return { por, geral: { overall: Math.round(media((c) => c.overall)), stats: Object.fromEntries(chaves.map((k) => [k, media((c) => c.stats?.[k])])), ligas: por.length } };
 }
 
 // ---------- Estatísticas por liga e época ----------
@@ -326,7 +326,7 @@ function definicoesLiga(el, cfg, atual, { esc, toast, refazer }) {
     <label>Cores da liga</label><select id="ld-cor">${Object.entries(TEMAS).map(([k, t]) => `<option value="${k}" ${cfg.cor === k ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select>
     ${cfg.raiz ? '<p class="mute" style="font-size:12px">Esta liga fica pública por agora: o relógio lê as equipas sem login. Passa a poder ser privada quando o relógio entrar com conta.</p>'
       : `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ld-pub" style="width:auto" ${cfg.publico ? 'checked' : ''}> Classificação, jogos e estatísticas públicos (quem tiver o link vê)</label>`}
-    <p class="mute" style="font-size:12px">As cartas nunca são públicas: cada jogador só vê a sua.</p>
+    <p class="mute" style="font-size:12px">Cada jogador só vê a sua carta, a não ser que publiques as de todos em 🔧 Administração → Plantel e cartas → Cartas.</p>
     <button class="prim peq" id="ld-ok" style="margin-top:8px">Guardar</button>
     <p style="margin-top:14px"><b>🔗 Convite</b></p><div class="linha"><input id="ld-link" readonly value="${esc(link)}"><button class="peq" id="ld-copiar">Copiar</button></div>
     <p class="mute" style="font-size:12px">Cria os jogadores e os PINs em 🔧 Administração → Plantel (como sempre) e manda o link e o PIN a cada um.
@@ -415,8 +415,8 @@ async function renomear(lk, id, nome) {
 
 // ---------- 🔁 Emprestado (Rui, 31/10) ----------
 // Num jogo, um convidado pode ser alguém de outra liga: entra como convidado "emprestado", só com a nota geral que tem lá (a média,
-// se tiver várias), e ao fim de 3 jogos nesta liga passa a jogador com perfil próprio (promoverEmprestados).
-export const JOGOS_EMPRESTADO = 3;
+// se tiver várias), e passa logo a jogador com perfil próprio nesta liga (Rui, 29/12: tem de poder votar nas equipas e ver os seus
+// golos e estatísticas; antes era ao 3.º jogo) — promoverEmprestados.
 // Pessoas que se podem pedir emprestadas (não estão nesta liga): { pessoa, nome, ov, sinc }. Vazio se não se pode ler a lista.
 export async function paraEmprestar(aqui = ligaGuardada() || 'fs') {
   if (aqui === TODAS) return [];
@@ -430,8 +430,8 @@ export async function paraEmprestar(aqui = ligaGuardada() || 'fs') {
       sinc: aid ? { liga: al === 'fs' ? null : al, id: aid, nome: x.nome || '' } : null };
   }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 }
-// Ao 3.º jogo nesta liga o emprestado passa a jogador com perfil próprio (o mesmo id: os jogos ficam dele). Corre quando o admin
-// abre a app. Os do link do moderador (partilha/convidados) passam para o plantel e saem da lista de convidados.
+// O emprestado passa a jogador com perfil próprio (o mesmo id: os jogos ficam dele). Corre quando o admin empresta alguém ou abre
+// a app (um moderador não pode criar jogadores). Os do link do moderador (partilha/convidados) passam para o plantel e saem da lista de convidados.
 export async function promoverEmprestados() {
   const jogos = (await DB.listJogosPub().catch(() => [])).map((r) => { try { return JSON.parse(r.json || '{}'); } catch { return {}; } }).filter((j) => j.fase === 'fim');
   const nJogos = (id) => jogos.filter((j) => [...(j.brancos || []), ...(j.pretos || [])].some((x) => x.id === id)).length;
@@ -439,26 +439,41 @@ export async function promoverEmprestados() {
   const conv = K ? await DB.listPart(K, 'convidados').catch(() => []) : [];
   const players = await DB.listPlayers().catch(() => []);
   // emprestados, e convidados que já são uma pessoa das 👥 Contas (p. ex. o Alexandre, convidado na Futebolada semanal):
-  // ao 3.º jogo nesta liga entram no plantel como os outros (votam e são votados). Convidados soltos ficam convidados.
+  // os primeiros entram já no plantel, estes ao 1.º jogo nesta liga (votam e são votados). Convidados soltos ficam convidados.
   const lk = ligaGuardada() || 'fs', pessoas = await DB.listPessoas().catch(() => []);
   const pessoaDe = (id) => pessoas.find((x) => x.ligas?.[lk] === id);
   const ligado = (c) => c.emprestado || pessoaDe(c.id);
   const lista = [...players.filter((p) => p.convidado && ligado(p)), ...conv.filter((c) => ligado(c) && c.ativo !== false && !players.some((p) => p.id === c.id))];
   let feitos = 0;
   for (const p of lista) {
-    if (nJogos(p.id) < JOGOS_EMPRESTADO) continue;
+    if (!p.emprestado && !nJogos(p.id)) continue;
     const { id, emprestado, convidado: _c, alias: _a, fotoPropria: _f, promovido: _p, ...d } = p;
     const x = pessoas.find((y) => y.id === emprestado?.pessoa) || pessoaDe(id);
     try {
       await DB.savePlayer({ ...d, id, ...(x?.nome ? { nome: x.nome } : {}), convidado: false, ativo: true, desde: { ...(emprestado ? { emprestado: emprestado.pessoa } : {}), ts: Date.now() } });
       const c = conv.find((y) => y.id === id); if (c) { const { id: _i, ...cd } = c; await DB.setPart(K, 'convidados', id, { ...cd, ativo: false, promovido: true }).catch(() => {}); }
-      // o PIN é o que a pessoa já tem (numa liga das novas). Na Futebolada semanal o PIN é sempre próprio: o admin gera-o e as
-      // outras ligas da pessoa passam a apontar para ele quando se abrem as 👥 Contas.
-      if (x) { await DB.ligarPessoa(x.id, id).catch(() => {}); const [al, aid] = ancora(x, lk); if (aid && lk !== 'fs') await DB.pinPessoa(id, al, aid).catch(() => {}); }
+      // o PIN é o que a pessoa já tem. Na Futebolada semanal o PIN é sempre próprio: grava-se lá o mesmo (se o jogador o mudou, só
+      // ele o sabe: o admin gera um). As outras ligas da pessoa passam a apontar para ele quando se abrem as 👥 Contas.
+      if (x) {
+        await DB.ligarPessoa(x.id, id).catch(() => {});
+        const [al, aid] = ancora(x, lk);
+        if (aid && lk !== 'fs') await DB.pinPessoa(id, al, aid).catch(() => {});
+        else if (aid) await copiarPin(id, al, aid).catch((e) => console.error(e));
+      }
       feitos++;
     } catch (e) { console.error(e); }
   }
   return feitos;
+}
+
+// Dá ao jogador id da Futebolada semanal o PIN que a pessoa já tem na liga al (segue o PIN que aponta para outra liga).
+async function copiarPin(id, al, aid) {
+  if ((await DB.listPins()).some((q) => q.id === id)) return;
+  for (let n = 0; n < 3 && aid; n++) {
+    const q = (await DB.para(al === 'fs' ? null : al).listPins()).find((y) => y.id === aid);
+    if (q?.pin) return DB.definirPin(id, q.pin);
+    al = q?.liga; aid = q?.liga ? q.ref : null;
+  }
 }
 
 // Jogadores de uma liga, incluindo os convidados (para sincronizar com eles).

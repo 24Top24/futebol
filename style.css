@@ -899,6 +899,12 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .fis-nums b { display: block; font-size: 24px; font-weight: 900; }
 .fis-nums span { font-size: 12px; color: var(--mute); }
 .fis-leg { font-size: 12px; margin: 8px 0 4px; }
+.fis-tab { width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.fis-tab th, .fis-tab td { text-align: right; padding: 8px 4px; } .fis-tab th:first-child, .fis-tab td:first-child { text-align: left; }
+.fis-tab th { font-size: 10.5px; letter-spacing: 0; }
+#sd-sel { scroll-margin-top: calc(var(--topo) + 60px); }
+.fis-abre { background: none; border: 0; padding: 4px 0; min-height: 0; font: inherit; font-weight: 700; color: var(--verde); text-align: left; cursor: pointer; }
+.fis-tab th small { display: block; font-weight: 400; text-transform: none; }
 .zbar { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--bg3); }
 .zbar i, .zleg i { display: block; }
 .z0 { background: #4b5563; } .z1 { background: #60a5fa; } .z2 { background: #34d399; } .z3 { background: #fbbf24; } .z4 { background: #ef4444; }
@@ -956,17 +962,37 @@ table.liga.estreita .tpos { width: 20px; height: 20px; margin-right: 6px; }
 .gm-golo .vgolo{margin-right:8px}
 .vfav.on{background:none;box-shadow:none}
 .vgolo{border:0;border-radius:50%;width:26px;height:26px;padding:0;margin-right:6px;background:#e53935;color:#fff;font-size:12px;cursor:pointer;vertical-align:middle}
-.vg-caixa{position:relative;width:100%;aspect-ratio:var(--ar,16/9);max-height:80vh;background:#000;border-radius:8px;overflow:hidden}
-.folha.folha-video{max-width:1200px}
-.vg-golos{flex-wrap:wrap;gap:6px;margin-top:8px}
-.vg-caixa:fullscreen{max-height:none;border-radius:0;aspect-ratio:auto}
-/* Telemóvel deitado: o golo ocupa o ecrã todo (mesmo sem ecrã cheio do browser); o ✕ fica por cima, no canto. */
-@media (orientation: landscape) and (max-height: 600px) {
-  .folha-fundo:has(.folha-video){align-items:stretch}
-  .folha.folha-video{max-width:none;width:100vw;height:100vh;max-height:none;border-radius:0;padding:0;background:#000;position:relative;overflow:hidden}
-  .folha.folha-video::before,.folha-video>.linha{display:none}
-  .folha-video .folha-cab{position:absolute;top:6px;right:6px;z-index:3;margin:0}
-  .folha-video .folha-cab h3{display:none}
-  .folha-video .vg-caixa{width:100%;height:100vh;max-height:none;aspect-ratio:auto;border-radius:0}
-}
-.vg-caixa iframe,#vg-p{position:absolute;inset:0;width:100%;height:100%}
+/* Leitor (leitor.js): ecrã inteiro, sempre deitado no telemóvel. O vídeo é criado em 4K e encolhido por transform; o zoom é o mesmo transform. */
+.leitor{position:fixed;inset:0;z-index:1000;background:#000;color:#fff;overflow:hidden;outline:0;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
+.lt-palco{position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0}
+.lt-palco.rodado{transform:rotate(90deg) translateY(-100%)}
+.lt-video{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.lt-video iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+.lt-toque{position:absolute;inset:0;touch-action:none;cursor:grab}
+.lt-toque:active{cursor:grabbing}
+.lt-aviso{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:8px 14px;border-radius:99px;background:#000b;font-size:14px;text-align:center;pointer-events:none}
+.lt-aviso[hidden]{display:none}
+.lt-ctl{position:absolute;left:0;right:0;transition:opacity .2s;padding:8px max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))}
+.lt-cima{top:0;display:flex;align-items:center;gap:8px;background:linear-gradient(#000a,#0000)}
+.lt-baixo{bottom:0;background:linear-gradient(#0000,#000c)}
+.lt-tit{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lt-q{font-weight:700}
+.lt-q[hidden],.lt-menu[hidden]{display:none}
+.lt-menu{position:absolute;top:56px;right:max(14px,env(safe-area-inset-right));z-index:2;display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:12px;background:#000d}
+.lt-menu .lt-b{text-align:left}
+.lt-linha{display:flex;align-items:center;gap:8px}
+.lt-pos{flex:1;min-width:60px;height:32px;margin:0;padding:0;accent-color:#e53935;touch-action:none}
+.lt-t{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lt-b{flex:none;min-width:40px;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:#0009;color:#fff;font-size:14px;line-height:40px;text-align:center;text-decoration:none;white-space:nowrap;cursor:pointer}
+.lt-saltos{display:flex;gap:6px;overflow-x:auto;margin-bottom:6px;touch-action:pan-x pan-y;scrollbar-width:none}
+.lt-capa{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.tapado .lt-capa{opacity:1}
+.lt-pedido{position:absolute;left:50%;top:50%;z-index:3;transform:translate(-50%,-50%);width:min(420px,80%);padding:16px;border-radius:14px;background:#111e;text-align:center}
+.lt-pedido[hidden],.lt-guia[hidden]{display:none}
+.lt-pedido p{margin:0 0 12px}
+.lt-pedido div{display:flex;justify-content:center;gap:8px}
+.lt-b.lt-fixar,.lt-b.lt-pronto{background:#e53935}
+.lt-guia{position:absolute;left:0;right:0;top:0;height:52px;display:flex;align-items:center;justify-content:center;gap:14px;padding:0 14px;background:#111}
+.afina .lt-toque,.afina .lt-ctl{display:none}
+.afina .lt-video iframe{pointer-events:auto}
+.sem-ctl .lt-ctl{opacity:0;pointer-events:none}

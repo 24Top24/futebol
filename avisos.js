@@ -4,7 +4,7 @@
 // O token deste telemóvel fica em avisos/{uid} da liga aberta = { token, player, slug, plat, ts }; quem envia é o Cloudflare
 // Worker grátis (futebol-codigo/avisos-worker; o Firebase fica no plano Spark), quando se abre a votação das equipas ou acaba um jogo, e os lembretes a quem falta votar.
 // Quem está em várias ligas fica registado em cada uma ao abri-la (avisos-on = '1' depois do primeiro «Ativar»).
-import { DB } from './db.js?v=58';
+import { DB } from './db.js?v=61';
 
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };

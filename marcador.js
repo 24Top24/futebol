@@ -91,15 +91,17 @@ function bip() {
 // opts: { el, carregarEquipas: async () => equipa|null, enviar: async (id, doc) => void,
 //   mudou?: (jogo) => void            — cada mudança (para os moderadores verem ao vivo),
 //   outro?: () => { nome, jogo }|null — alguém noutro telemóvel já está a marcar este jogo,
-//   ls?: chave no localStorage, teste?: true = jogo de teste (não vai para o site) }
+//   ls?: chave no localStorage, teste?: true = jogo de teste (não vai para o site),
+//   sala?: { jogo, mudou(j), receber: null, separar(ev), quem(ev), sair() } = jogo ao vivo em vários aparelhos (aovivo.js) }
 export function paginaMarcador(opts) {
   const { el } = opts;
-  let j = ler(opts.ls) || novoJogo(null);
+  const sala = opts.sala || null;
+  let j = sala ? sala.jogo : ler(opts.ls) || novoJogo(null);
   let modal = null;           // { tipo, ... }
   const abertos = new Set();  // trocas de GR já abertas automaticamente
   const ultimoAlarme = {};
   let wake = null;
-  const salvar = () => { gravar(j, opts.ls); try { opts.mudou?.(j); } catch (e) { console.error(e); } };
+  const salvar = () => { if (sala) return sala.mudou(j); gravar(j, opts.ls); try { opts.mudou?.(j); } catch (e) { console.error(e); } };
 
   async function pedirEcraLigado() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
 
@@ -109,6 +111,16 @@ export function paginaMarcador(opts) {
     const keep = { minTurno: j.minTurno, rondas: j.rondas };
     j = { ...novoJogo(eq), ...keep }; salvar(); render();
   }
+
+  // Chegou alguma coisa de outro aparelho (j já está atualizado). Com uma pergunta aberta não se mexe no ecrã, senão os botões
+  // fugiam debaixo do dedo; exceto se a troca de GR que se pedia já foi feita por outro, ou se o jogo acabou.
+  if (sala) sala.receber = () => {
+    if (!el.isConnected) return;
+    if (modal?.tipo === 'gr' && modal.auto && !j.baliza[modal.e]?.expirou) modal = null;
+    if (modal?.gid && !j.eventos.some((x) => x.gids?.[0] === modal.gid)) modal = null;   // o golo que se estava a corrigir foi apagado
+    if (j.fase !== 'jogo') modal = null;
+    if (!modal) render();
+  };
 
   // ---------- render ----------
   function render() {
@@ -130,7 +142,7 @@ export function paginaMarcador(opts) {
       ${ou ? `<div class="opcao pedido"><b>⏱ ${esc(ou.nome)} já está a marcar este jogo</b> <span class="mute">(⚪ ${golos(ou.jogo, 'B')} – ${golos(ou.jogo, 'P')} ⚫, ${mmss(decorrido(ou.jogo))})</span>
         <p class="mute" style="margin:4px 0 8px">Só um telemóvel marca. Se o dele ficou sem bateria ou sem rede, assume aqui: continua com tudo o que ele já registou.</p>
         <button class="prim" id="m-assumir" style="width:100%">Assumir a marcação</button></div>` : ''}
-      <div class="opcao"><div class="linha" style="justify-content:space-between"><b>Equipas ${esc(j.data)}</b><button class="peq" id="m-eq">Carregar as mais recentes</button></div>
+      <div class="opcao"><div class="linha" style="justify-content:space-between"><b>Equipas ${esc(j.data)}</b>${sala ? '' : '<button class="peq" id="m-eq">Carregar as mais recentes</button>'}</div>
         ${j.brancos.length ? `<div class="equipas"><div class="eq branco"><h4>⚪ Brancos</h4>${j.brancos.map((p) => esc(p.nome)).join('<br>')}</div>
           <div class="eq preto"><h4>⚫ Pretos</h4>${j.pretos.map((p) => esc(p.nome)).join('<br>')}</div></div>` : '<p class="mute">Carrega as equipas feitas no site.</p>'}</div>
       ${j.brancos.length ? `
@@ -144,9 +156,9 @@ export function paginaMarcador(opts) {
       <label>${fixoDe(j, 'P') ? 'GR' : '1.º GR'} ⚫</label>${selGR('P', j.pretos)}
       <label style="margin-top:14px"><input type="checkbox" id="m-aviso" ${avisoGR() ? 'checked' : ''} style="width:auto"> ⏰ Aviso de troca de GR <span class="mute">(bip, vibração e pergunta quem vai; fica guardado neste telemóvel)</span></label>
       <label style="margin-top:8px"><input type="checkbox" id="m-pe" ${registarPe() ? 'checked' : ''} style="width:auto"> 🦶 Registar como foi o golo <span class="mute">(pé direito/esquerdo, cabeça…; fica guardado neste telemóvel)</span></label>
-      <button class="prim" id="m-start" style="width:100%;margin-top:16px;padding:16px;font-size:20px">START GAME</button>
-      <p class="mute">O ecrã fica ligado durante o jogo. No fim o jogo é enviado para o site.</p>` : ''}`;
-    el.querySelector('#m-eq').onclick = carregar;
+      ${sala?.serio ? '<div class="opcao pedido" id="m-espera" style="margin-top:16px">⏳ O jogo começa no relógio Android. Este ecrã muda sozinho.</div>' : '<button class="prim" id="m-start" style="width:100%;margin-top:16px;padding:16px;font-size:20px">START GAME</button>'}
+      <p class="mute">O ecrã fica ligado durante o jogo. ${sala?.serio ? 'O resultado que conta é enviado pelo relógio no fim.' : sala ? 'Começa para todos os que estão ligados.' : 'No fim o jogo é enviado para o site.'}</p>` : ''}`;
+    if (!sala) el.querySelector('#m-eq').onclick = carregar;
     el.querySelector('#m-assumir')?.addEventListener('click', () => {
       if (!confirm(`Assumir a marcação no lugar de ${ou.nome}? O telemóvel dele deixa de contar.`)) return;
       j = { ...ou.jogo, enviado: false }; salvar(); bipDesbloquear(); ecraInteiro(); pedirEcraLigado(); render();
@@ -187,25 +199,26 @@ export function paginaMarcador(opts) {
         ${document.fullscreenEnabled && !document.fullscreenElement ? '<button class="peq" id="m-ecra" title="Ecrã inteiro">⛶</button>' : ''}
         <button class="peq" id="m-dur">⏱ Turnos GR: ${j.minTurno} min</button>
         ${j.eventos.length ? '<button class="peq" id="m-undo">↩ Anular último golo</button>' : ''}
-        <button class="peq perigo" id="m-stop">⏹ Terminar</button></div>
+        ${sala?.serio ? '' : '<button class="peq perigo" id="m-stop">⏹ Terminar</button>'}</div>
       <div class="mlista">${lista()}</div>
       ${modal ? renderModal() : ''}`;
     el.querySelector('#m-ecra')?.addEventListener('click', () => { ecraInteiro(); setTimeout(render, 300); });
-    el.querySelector('#m-tempo').onclick = () => { pausar(j); salvar(); render(); };
-    el.querySelector('#m-pausa').onclick = () => { pausar(j); salvar(); render(); };
+    const pausa = () => { if (sala && !j.pausadoEm && !confirm('Pausar o jogo para todos?')) return; pausar(j); salvar(); render(); };
+    el.querySelector('#m-tempo').onclick = pausa; el.querySelector('#m-pausa').onclick = pausa;
     el.querySelector('#m-dur').onclick = () => { j.minTurno = DUR[(DUR.indexOf(j.minTurno) + 1) % DUR.length]; salvar(); render(); };
     el.querySelector('#m-undo')?.addEventListener('click', () => { if (confirm('Anular o último golo?')) { const ev = j.eventos.pop(); if (ev?.parte === 'pen') j.penaltis = (j.penaltis || []).filter((pn) => pn.t !== ev.t); salvar(); render(); } });
-    el.querySelector('#m-stop').onclick = () => { if (confirm('Terminar o jogo?')) { terminar(j); salvar(); sairEcraInteiro(); render(); enviar(); } };
+    el.querySelector('#m-stop')?.addEventListener('click', () => { if (confirm(sala ? 'Terminar o jogo para todos os aparelhos?' : 'Terminar o jogo?')) { terminar(j); salvar(); sairEcraInteiro(); render(); if (!sala) enviar(); } });
     el.querySelectorAll('[data-golo]').forEach((b) => (b.onclick = () => { modal = { tipo: 'marcador', e: b.dataset.golo }; render(); }));
+    el.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => { modal = { tipo: 'editar', gid: b.dataset.ed }; render(); }));
     el.querySelectorAll('[data-gr]').forEach((b) => (b.onclick = () => { modal = { tipo: 'gr', e: b.dataset.gr }; render(); }));
     ligarModal();
   }
 
   // Golos e penáltis falhados/defendidos, o mais recente primeiro.
-  const lista = () => [...j.eventos.map((ev) => ({ t: ev.t, h: descr(ev) })),
+  const lista = () => [...j.eventos.map((ev) => ({ t: ev.t, h: sala ? `<button class="peq" data-ed="${ev.gids?.[0]}" style="width:100%;text-align:left;margin-bottom:4px${ev.duvida ? ';outline:2px solid var(--amarelo)' : ''}">${minuto(ev.t)} ${descr(ev)}${ev.duvida ? ' <b>· quem marcou?</b>' : ''} <span class="mute">${esc(sala.quem(ev))}</span></button>` : descr(ev), ed: !!sala })),
     ...(j.penaltis || []).filter((pn) => pn.resultado !== 'golo').map((pn) => ({ t: pn.t,
       h: `<span class="mute">${pn.equipa === 'B' ? '⚪' : '⚫'} penálti de ${esc(nome(j, pn.marcador))} ${pn.resultado === 'defendido' ? `defendido por ${esc(nome(j, pn.gr))}` : 'falhado'}</span>` }))]
-    .sort((a, b) => b.t - a.t).map((x) => `<div>${minuto(x.t)} ${x.h}</div>`).join('');
+    .sort((a, b) => b.t - a.t).map((x) => (x.ed ? x.h : `<div>${minuto(x.t)} ${x.h}</div>`)).join('');
   const descr = (ev) => `${ev.equipa === 'B' ? '⚪' : '⚫'} ${ev.tipo === 'autogolo' ? `AG ${esc(nome(j, ev.marcador))}`
     : esc(nome(j, ev.marcador)) + (ev.assist ? ` (${esc(nome(j, ev.assist))})` : '')}${ev.parte ? ` · ${PARTES[ev.parte]}` : ''}`;
 
@@ -222,6 +235,13 @@ export function paginaMarcador(opts) {
       <button class="mopc sug" data-penr="defendido">🧤 Defendido por ${esc(nome(j, j.baliza[outra(m.e)]?.atual))}</button>
       <button class="mopc sem" data-penr="fora">Fora / poste</button>`;
     if (m.tipo === 'auto') corpo = `<h3>Autogolo de quem?</h3>${lista(jogs(j, outra(m.e)), 'data-autog')}`;
+    const ev = m.gid && j.eventos.find((x) => x.gids?.[0] === m.gid);
+    if (m.tipo === 'editar') corpo = !ev ? '' : `<h3>${minuto(ev.t)} ${descr(ev)}</h3>
+      ${ev.duvida ? `<p class="mute">Marcaram este golo com nomes diferentes.</p><button class="mopc sug" id="m-certo">✔ Foi ${esc(nome(j, ev.marcador))}</button>` : ''}
+      <button class="mopc" data-muda="marcador">Mudar quem marcou</button>${ev.tipo === 'golo' && ev.parte !== 'pen' ? '<button class="mopc" data-muda="assist">Mudar a assistência</button>' : ''}
+      ${ev.gids.length > 1 ? `<button class="mopc sem" id="m-outro">São ${ev.gids.length} golos diferentes</button>` : ''}<button class="mopc auto" id="m-apagar">Anular este golo</button>`;
+    if (m.tipo === 'mudar') corpo = `<h3>${m.campo === 'assist' ? 'Assistência?' : 'Quem marcou?'}</h3>${m.campo === 'assist' ? '<button class="mopc sem" data-novo="">Sem assistência</button>' : ''}
+      ${lista(jogs(j, ev.tipo === 'autogolo' ? outra(ev.equipa) : ev.equipa).filter((p) => m.campo !== 'assist' || p.id !== ev.marcador), 'data-novo')}`;
     if (m.tipo === 'gr') {
       const b = j.baliza[m.e], sug = proximoGR(j, m.e);
       const ordem = [...jogs(j, m.e)].sort((a, c) => (a.id === sug ? -1 : c.id === sug ? 1 : 0));
@@ -237,6 +257,21 @@ export function paginaMarcador(opts) {
     if (!modal) return;
     const q = (s) => el.querySelectorAll(s);
     el.querySelector('#m-fechar').onclick = () => { modal = null; render(); };
+    const ev = modal.gid && j.eventos.find((x) => x.gids?.[0] === modal.gid);
+    const acaba = () => { modal = null; salvar(); render(); };
+    el.querySelector('#m-certo')?.addEventListener('click', () => { ev.certo = true; acaba(); });
+    el.querySelector('#m-outro')?.addEventListener('click', () => { sala.separar(ev); modal = null; render(); });
+    el.querySelector('#m-apagar')?.addEventListener('click', () => {
+      j.eventos.splice(j.eventos.indexOf(ev), 1);
+      if (ev.parte === 'pen') j.penaltis = j.penaltis.filter((pn) => !(pn.resultado === 'golo' && pn.t === ev.t && pn.equipa === ev.equipa));
+      acaba();
+    });
+    q('[data-muda]').forEach((b) => (b.onclick = () => { modal = { tipo: 'mudar', campo: b.dataset.muda, gid: modal.gid }; render(); }));
+    q('[data-novo]').forEach((b) => (b.onclick = () => {
+      if (modal.campo === 'marcador' && ev.assist === b.dataset.novo) ev.assist = null;
+      if (modal.campo === 'marcador' && ev.duvida) ev.certo = true;
+      ev[modal.campo] = b.dataset.novo || null; acaba();
+    }));
     q('[data-marc]').forEach((b) => (b.onclick = () => { modal = { tipo: 'assist', e: modal.e, marcador: b.dataset.marc }; render(); }));
     el.querySelector('#m-ag')?.addEventListener('click', () => { modal = { tipo: 'auto', e: modal.e }; render(); });
     el.querySelector('#m-pen')?.addEventListener('click', () => { modal = { tipo: 'pen', e: modal.e }; render(); });
@@ -280,12 +315,13 @@ export function paginaMarcador(opts) {
   function renderFim() {
     el.innerHTML = `<div class="fim"><h2>Final: ⚪ ${golos(j, 'B')} – ${golos(j, 'P')} ⚫</h2>
       <p>${mmss(decorrido(j))} de jogo</p>
-      <p>${opts.teste ? '🧪 Jogo de teste — não foi gravado nos resultados.' : j.enviado ? '✅ Enviado para o site' : '⚠️ Ainda não enviado (sem rede?)'}</p>
-      ${j.enviado ? '' : '<button class="prim" id="m-env">Enviar agora</button>'}
+      <p>${opts.teste ? '🧪 Jogo de teste — não foi gravado nos resultados.' : sala ? 'O relógio Android envia o resultado para o site.' : j.enviado ? '✅ Enviado para o site' : '⚠️ Ainda não enviado (sem rede?)'}</p>
+      ${j.enviado || sala ? '' : '<button class="prim" id="m-env">Enviar agora</button>'}
       <div class="mlista" style="text-align:left">${j.eventos.map((ev) => `<div>${minuto(ev.t)} ${descr(ev)}</div>`).join('')}</div>
-      <button id="m-novo" style="margin-top:16px">Novo jogo</button></div>`;
+      <button id="m-novo" style="margin-top:16px">${sala ? 'Sair deste jogo' : 'Novo jogo'}</button></div>`;
     el.querySelector('#m-env')?.addEventListener('click', enviar);
     el.querySelector('#m-novo').onclick = () => {
+      if (sala) return sala.sair();
       if (!j.enviado && !confirm('Este jogo ainda não foi enviado. Apagar mesmo?')) return;
       j = novoJogo(null); salvar(); render();
     };
@@ -304,7 +340,7 @@ export function paginaMarcador(opts) {
         const aviso = avisoGR();
         if (!b.expirou && b.dur * 60000 - (t - b.inicio) <= 0) { b.expirou = true; salvar(); if (aviso) bip(); ultimoAlarme[e] = Date.now(); mudou = true; }
         else if (aviso && b.expirou && Date.now() - (ultimoAlarme[e] || 0) > 15000) { bip(); ultimoAlarme[e] = Date.now(); }
-        if (aviso && b.expirou && !modal && !abertos.has(`${e}-${b.inicio}`)) { abertos.add(`${e}-${b.inicio}`); modal = { tipo: 'gr', e }; mudou = true; }
+        if (aviso && b.expirou && !modal && !abertos.has(`${e}-${b.inicio}`)) { abertos.add(`${e}-${b.inicio}`); modal = { tipo: 'gr', e, auto: true }; mudou = true; }
       }
     }
     // Redesenhar tudo a cada segundo trocava os botões debaixo do dedo (toques perdidos):
