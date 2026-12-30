@@ -1,5 +1,5 @@
-import { DB, novoToken, novoPin } from './db.js?v=59';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=42';
+import { DB, novoToken, novoPin } from './db.js?v=60';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=43';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
@@ -3381,12 +3381,19 @@ function secEquipas(el, X = A.ctxEq) {
   // Votação (moderador): contagem, camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
   async function votacaoMod(ops) {
     const box = g('vot-mod'); if (!box || !VV?.opcoesTs || !VV.prazo) return;
-    const votos = await DB.listVotosEquipas(String(VV.opcoesTs)).catch(() => []);
-    box.innerHTML = htmlVotacao(VV, votos, null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true, link: linkLiga() });
+    const chave = VV.opcoesTs, votos = await DB.listVotosEquipas(String(chave)).catch(() => null);
+    if (!box.isConnected || VV.opcoesTs !== chave) return;
+    box.innerHTML = htmlVotacao(VV, votos || [], null, (id) => nomeDe(pid(id) || { nome: '?' }), { moderador: true, link: linkLiga() });
     ligarContagem(box, () => votacaoMod(ops));
     if (Date.now() >= VV.prazo && VV.escolhida == null && !A.autoEscolha) {
       A.autoEscolha = true;
-      const k = vencedora(VV.opcoes, votos);
+      // Só escolhe com os votos e o jogo lidos agora do servidor (Rui, 30/12: um telemóvel que acordou sem rede leu «zero votos»
+      // e trocou a equipa vencedora por outra, hora e meia depois de já estar escolhida). Sem rede, tenta daqui a pouco.
+      let certos, agora;
+      try { [certos, agora] = await Promise.all([DB.listVotosEquipas(String(chave), true), DB.getAoVivo(docVivo(), true)]); }
+      catch (e) { console.error(e); A.autoEscolha = false; setTimeout(() => votacaoMod(ops).catch(console.error), 5000); return; }
+      if (!box.isConnected || !agora || agora.opcoesTs !== chave || agora.escolhida != null || agora.fase !== 'aberto' || Date.now() < (agora.prazo || 0)) return;   // já se escolheu, refez ou prolongou: o ecrã atualiza-se sozinho
+      const k = vencedora(VV.opcoes, certos);
       toast(`Votação fechada: fica a opção ${k + 1}`);
       el.querySelector(`#res [data-k="${k}"]`)?.click();
     }
@@ -3415,7 +3422,7 @@ function secEquipas(el, X = A.ctxEq) {
       const desafios = atribuirDesafios({ id: VV.gameId, brancos: o.A, pretos: o.B, criado }, outros, { relogio: X.relogio || [] });
       const desafiosMes = completarDesafiosMes(dataJ.slice(0, 7), [...o.A, ...o.B], outros, { relogio: X.relogio || [] });
       const grFixo = grFixoJogo(o);
-      const id = await X.saveGame({ data: dataJ, brancos: o.A, pretos: o.B, nomes, estado: 'marcado', criado, ladoInicio, desafios, desafiosMes, ...(grFixo ? { grFixo } : {}) }, VV.gameId || undefined);
+      const id = await X.saveGame({ data: dataJ, brancos: o.A, pretos: o.B, nomes, estado: 'marcado', criado, ladoInicio, desafios, desafiosMes, ...(grFixo ? { grFixo } : {}) }, VV.gameId || `eq${(VV.opcoesTs || criado).toString(36)}`);   // o mesmo id em todos os telemóveis: dois a escolher ao mesmo tempo não criam dois jogos
       Object.assign(VV, { escolhida: k, gameId: id, partilhado: null });
       VV.ladoInicio = ladoInicio;
       await X.publicar({ escolhida: k, gameId: id, partilhado: null, nomes, ladoInicio });   // o marcador começa com o lado sorteado
