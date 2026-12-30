@@ -3425,7 +3425,8 @@ function secEquipas(el, X = A.ctxEq) {
       const id = await X.saveGame({ data: dataJ, brancos: o.A, pretos: o.B, nomes, estado: 'marcado', criado, ladoInicio, desafios, desafiosMes, ...(grFixo ? { grFixo } : {}) }, VV.gameId || `eq${(VV.opcoesTs || criado).toString(36)}`);   // o mesmo id em todos os telemóveis: dois a escolher ao mesmo tempo não criam dois jogos
       Object.assign(VV, { escolhida: k, gameId: id, partilhado: null });
       VV.ladoInicio = ladoInicio;
-      await X.publicar({ escolhida: k, gameId: id, partilhado: null, nomes, ladoInicio });   // o marcador começa com o lado sorteado
+      VV.sala = null;   // um jogo ao vivo aberto com as equipas anteriores deixa de valer
+      await X.publicar({ escolhida: k, gameId: id, partilhado: null, nomes, ladoInicio, sala: null });   // o marcador começa com o lado sorteado
       escolhidas(o);
     }));
     el.querySelectorAll('[data-k]').forEach((b) => (b.onclick = async () => {
@@ -3543,7 +3544,7 @@ async function paginaColab(K, mod = null) {
   const V = mod ? A.vivo : null;
   // Sem jogo aberto, o moderador só vê a barra (abrir jogo).
   if (mod && !V) { $app.innerHTML = `<div class="mod-barra ${A.teste ? 'teste' : ''}" id="mod-barra"></div><p class="mute">Abre um jogo novo para fazer as equipas e marcar. Os outros moderadores veem tudo ao mesmo tempo.</p>`; return barraModerador(K, mod); }
-  A.colabTab ||=mod ? (V?.gameId && V.fase !== 'fim' ? 'marc' : 'eq') : 'marc';
+  A.colabTab ||=mod ? (temEquipas(V) && V.fase !== 'fim' ? 'marc' : 'eq') : 'marc';
   $app.innerHTML = `${mod ? `<div class="mod-barra ${A.teste ? 'teste' : ''}" id="mod-barra"></div>` : ''}<div class="tabs"><button data-ct="marc" class="${A.colabTab === 'marc' ? 'on' : ''}">⏱ Marcador do jogo</button>
     <button data-ct="eq" class="${A.colabTab === 'eq' ? 'on' : ''}">👥 Fazer equipas</button></div><div id="sec"></div>`;
   $app.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { A.colabTab = b.dataset.ct; paginaColab(K, mod); }));
@@ -3569,7 +3570,11 @@ async function paginaColab(K, mod = null) {
     const local = (() => { try { return JSON.parse(localStorage.getItem(lsMarcador())); } catch { return null; } })();
     if (mod && !A.teste && V?.fase === 'fim' && (!local || local.fase === 'prep' || (local.gameId !== V.gameId && local.fase === 'fim')))
       return void (sec.innerHTML = avisoTerminado(V));   // não se volta a marcar por cima de um jogo com resultado
-    if (mod && V?.gameId && V.fase !== 'fim' && local?.gameId !== V.gameId) carregarJa = true;
+    // Também quando o jogo é o mesmo mas as equipas mudaram: o marcador deste telemóvel ficava com as antigas (Rui, 30/12).
+    const equipasDe = `${V?.gameId}|${V?.opcoesTs}|${V?.escolhida}`;
+    if (mod && temEquipas(V) && V.fase !== 'fim' && (local?.gameId !== V.gameId || (local?.fase === 'prep' && lsGet(lsMarcador() + '-equipas') !== equipasDe))) {
+      carregarJa = true; lsSet(lsMarcador() + '-equipas', equipasDe);
+    }
     return paginaMarcador({ el: sec, carregarEquipas: ultimasEquipas, carregarJa, ls: lsMarcador(), teste: !!(mod && A.teste),
       enviar: async (id, jogo) => {
         if (mod && A.teste) return;   // jogo de teste: não vai para os resultados
@@ -3626,6 +3631,7 @@ const lsMarcador = () => (A.teste ? 'futebol-marcador-teste' : 'futebol-marcador
 // Jogo com resultado publicado = terminado, mesmo que ninguém o tenha fechado no 🛡 (Rui, 29/12: o jogo de 23/12, marcado no
 // relógio, ficou aberto e as equipas da semana seguinte foram feitas em cima dele). res = lerRes(jogos públicos).
 // Um jogo a ser marcado agora no telemóvel (fase 'jogo', no próprio dia) não se fecha: o relógio pode ter enviado só uma parte.
+const temEquipas = (v) => !!v?.gameId && v.escolhida != null;   // refeitas ou em votação: ainda não há equipas escolhidas
 function vivoTerminado(v, res) {
   if (!v || !v.fase || v.fase === 'fim') return v?.fase === 'fim';
   if (v.fase === 'jogo' && !(v.data < hojeLocal())) return false;
@@ -3717,7 +3723,7 @@ async function barraModerador(K, mod) {
   const ativo = v && v.fase !== 'fim';
   let live = null; try { live = v?.live ? JSON.parse(v.live) : null; } catch {}
   const golosL = (e) => (live?.eventos || []).filter((x) => x.equipa === e).length;
-  const passos = [['Aberto', !!ativo || v?.fase === 'fim'], ['Opções', !!v?.opcoes?.length], ['Escolhidas', !!v?.gameId], ['No grupo', !!v?.partilhado],
+  const passos = [['Aberto', !!ativo || v?.fase === 'fim'], ['Opções', !!v?.opcoes?.length], ['Escolhidas', temEquipas(v)], ['No grupo', !!v?.partilhado],
     ['A jogar', v?.fase === 'jogo' || v?.fase === 'fim'], ['Fim', v?.fase === 'fim']];
   el.classList.toggle('teste', !!A.teste);
   el.innerHTML = `
@@ -3727,10 +3733,10 @@ async function barraModerador(K, mod) {
     ${v ? `<div class="linha" style="justify-content:space-between"><b>⚽ ${A.teste ? 'Teste' : 'Jogo'} de ${esc(diaPT(v.data))}</b><span class="mute">aberto por ${esc(v.por?.nome || '?')} ${hora(v.ts)}</span></div>
       ${v.fase === 'jogo' && live ? `<div style="margin-top:6px"><span class="ao-vivo"></span><b>⚪ ${golosL('B')} – ${golosL('P')} ⚫</b> <span class="mute">· marca ${esc(v.marcador?.nome || '?')}${v.marcador?.disp === MOD_DISP ? ' (este telemóvel)' : ''}</span></div>` : ''}
       ${v.fase === 'fim' && live ? `<div style="margin-top:6px">✅ Final: <b>⚪ ${golosL('B')} – ${golosL('P')} ⚫</b></div>` : ''}
-      ${v.gameId && !v.partilhado && v.fase !== 'fim' ? '<div class="mute" style="margin-top:6px">⚠️ Equipas escolhidas mas ainda ninguém as enviou para o grupo.</div>' : ''}
+      ${temEquipas(v) && !v.partilhado && v.fase !== 'fim' ? '<div class="mute" style="margin-top:6px">⚠️ Equipas escolhidas mas ainda ninguém as enviou para o grupo.</div>' : ''}
       ${v.partilhado ? `<div class="mute" style="margin-top:4px">📤 Enviadas para o grupo por ${esc(v.partilhado.nome)} ${hora(v.partilhado.ts)}</div>` : ''}
       <div class="passos">${passos.map(([n, ok]) => `<span class="${ok ? 'feito' : ''}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>` : '<b>Nenhum jogo aberto.</b>'}
-    ${(A.teste || !DB.ligaAtual()) && ativo && v.gameId ? `<div style="margin-top:10px">${v.sala ? `📡 Jogo ao vivo: código <b style="font-size:20px;letter-spacing:3px">${esc(v.sala)}</b> · <a href="aovivo.html#${esc(v.sala)}" target="_blank" rel="noopener">abrir neste telemóvel</a>`
+    ${(A.teste || !DB.ligaAtual()) && ativo && temEquipas(v) ? `<div style="margin-top:10px">${v.sala ? `📡 Jogo ao vivo: código <b style="font-size:20px;letter-spacing:3px">${esc(v.sala)}</b> · <a href="aovivo.html#${esc(v.sala)}" target="_blank" rel="noopener">abrir neste telemóvel</a>`
       : `<button class="prim" id="mb-sala">📡 Marcar em vários aparelhos${A.teste ? ' (experiência)' : ''}</button>`}</div>` : ''}
     <div class="linha" style="margin-top:10px;justify-content:space-between">
       <span></span>
