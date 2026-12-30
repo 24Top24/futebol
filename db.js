@@ -506,7 +506,8 @@ async function fireDb() {
     saveVotoJogo: (jogo, votante, d) => setDoc(D('votosJogo', jogo + '_' + votante), { ...d, jogo, votante }),
     listVotosJogo: () => list('votosJogo'),
     // 🗳 Votação das equipas (votoequipas.js): votosEquipas/{chave}_{jogador}; todos leem, cada convocado escreve o seu até ao prazo.
-    listVotosEquipas: async (chave) => (await getDocs(fs.query(Cl('votosEquipas'), fs.where('chave', '==', chave)))).docs.map((d) => ({ id: d.id, ...d.data() })),
+    // certo = lido do servidor (sem rede dá erro, em vez de uma lista vazia da memória).
+    listVotosEquipas: async (chave, certo = false) => (await (certo ? fs.getDocsFromServer : getDocs)(fs.query(Cl('votosEquipas'), fs.where('chave', '==', chave)))).docs.map((d) => ({ id: d.id, ...d.data() })),
     saveVotoEquipas: (d) => setDoc(D('votosEquipas', d.chave + '_' + d.votante), d),
     setTicket: (id, d) => setDoc(doc(db, 'tickets', id), d),
     deleteTicket: (id) => deleteDoc(doc(db, 'tickets', id)),
@@ -555,7 +556,7 @@ async function fireDb() {
     deleteJogoPub: (id) => deleteDoc(D('jogos', id)).then(mexeu),
     // Jogo de hoje ao vivo: aovivo/jogo (todos leem; escrevem moderadores e admin), em tempo real.
     // d: 'jogo' (o a sério) ou 'teste' (jogo de teste dos moderadores, não conta para nada).
-    getAoVivo: (d = 'jogo') => get('aovivo', d),
+    getAoVivo: async (d = 'jogo', certo = false) => { if (!certo) return get('aovivo', d); const x = await fs.getDocFromServer(D('aovivo', d)); return x.exists() ? x.data() : null; },
     // 🎥 Vídeo dos golos de um jogo (Futebol Lab): videos/{inicioEpoch}, na raiz (vale para todas as ligas).
     getVideo: (id) => getRaiz('videos', id),
     // 🏆 Golo do mês (golomes.js): votosGolo/{AAAA-MM}_{jogador} = { votante, mes, golos: [ids ≤ 3], ts } e favoritos/{jogador} =
