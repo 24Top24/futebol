@@ -568,6 +568,8 @@ async function fireDb() {
     listFavoritos: () => list('favoritos'),
     setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }),
     ouvirAoVivo: (cb, d = 'jogo') => fs.onSnapshot(D('aovivo', d), (x) => cb(x.exists() ? x.data() : null), (e) => console.error(e)),
+    // Jogo ao vivo em vários aparelhos (sala.js): salas/{código de 6 algarismos}, na raiz. Só moderadores e admin criam; quem tem o código marca.
+    criarSala: (codigo, d) => setDoc(doc(db, 'salas', codigo), d),
     // moderacao/chave = chave do link (só moderadores com PIN e o admin leem; só o admin escreve).
     getModeracao: (d) => get('moderacao', d),
     setModeracao: (d, v) => setDoc(D('moderacao', d), v),

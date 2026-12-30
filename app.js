@@ -1,8 +1,8 @@
-import { DB, novoToken, novoPin } from './db.js?v=58';
+import { DB, novoToken, novoPin } from './db.js?v=59';
 import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=42';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
-import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
+import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
 import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=10';
 import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=18';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
@@ -3555,6 +3555,7 @@ async function paginaColab(K, mod = null) {
     const n = (id) => ({ id, nome: g.nomes?.[id] || id });
     return { id: g.id, data: g.data, brancos: (g.brancos || []).map(n), pretos: (g.pretos || []).map(n), ladoInicio: g.ladoInicio, grFixo: g.grFixo || null };
   };
+  A.ultimasEquipas = ultimasEquipas;
   if (A.colabTab === 'marc') {
     let carregarJa = A.carregarJa; A.carregarJa = false;
     // Moderador: as equipas escolhidas entram sozinhas no marcador (se este telemóvel não estiver a meio de outro jogo).
@@ -3722,6 +3723,8 @@ async function barraModerador(K, mod) {
       ${v.gameId && !v.partilhado && v.fase !== 'fim' ? '<div class="mute" style="margin-top:6px">⚠️ Equipas escolhidas mas ainda ninguém as enviou para o grupo.</div>' : ''}
       ${v.partilhado ? `<div class="mute" style="margin-top:4px">📤 Enviadas para o grupo por ${esc(v.partilhado.nome)} ${hora(v.partilhado.ts)}</div>` : ''}
       <div class="passos">${passos.map(([n, ok]) => `<span class="${ok ? 'feito' : ''}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>` : '<b>Nenhum jogo aberto.</b>'}
+    ${(A.teste || !DB.ligaAtual()) && ativo && v.gameId ? `<div style="margin-top:10px">${v.sala ? `📡 Jogo ao vivo: código <b style="font-size:20px;letter-spacing:3px">${esc(v.sala)}</b> · <a href="aovivo.html#${esc(v.sala)}" target="_blank" rel="noopener">abrir neste telemóvel</a>`
+      : `<button class="prim" id="mb-sala">📡 Marcar em vários aparelhos${A.teste ? ' (experiência)' : ''}</button>`}</div>` : ''}
     <div class="linha" style="margin-top:10px;justify-content:space-between">
       <span></span>
       ${ativo ? `<input type="date" id="mb-data2" value="${diaNovo}" style="width:auto" aria-label="Dia do jogo novo"><button class="peq" id="mb-novo">Abrir outro jogo</button>` : ''}</div>
@@ -3733,9 +3736,22 @@ async function barraModerador(K, mod) {
   };
   const abrir = async (data) => {
     await DB.setAoVivo({ fase: 'aberto', data, por: { id: mod.eu.id, nome: nomeDe(mod.eu) }, ts: Date.now(), sel: [], restr: '', opcoes: null,
-      escolhida: null, gameId: null, partilhado: null, marcador: null, live: null, nomes: null }, false, docVivo());
+      escolhida: null, gameId: null, partilhado: null, marcador: null, live: null, nomes: null, sala: null }, false, docVivo());
     A.sel = new Set(); A.restr = null; A.colabTab = 'eq';
   };
+  // Sala do jogo ao vivo (sala.js). A sério só na liga principal: o relógio que começa e acaba o jogo é que o manda para os resultados. Fecha sozinha ao fim de 6 horas.
+  el.querySelector('#mb-sala')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const S = await import('./sala.js?v=1'), eq = await A.ultimasEquipas(), agora = Date.now();
+      const codigo = Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => 1 + (x % 8)).join('');
+      const j = { gameId: eq.id, data: eq.data, brancos: eq.brancos, pretos: eq.pretos, minTurno: 6, rondas: 2, fase: 'prep', inicioEpoch: 0, fimEpoch: 0, pausadoEm: 0, pausaTotal: 0,
+        eventos: [], penaltis: [], turnos: [], baliza: {}, grFixo: eq.grFixo || {}, ladoInicio: eq.ladoInicio || null };
+      const s = { ap: 'criador', n: 0, itens: {} }; S.apanhar(s, j, agora); s.itens.m = { v: agora, d: s.ap, x: { teste: !!A.teste } };
+      await DB.criarSala(codigo, { criado: agora, expira: agora + 6 * 3600000, teste: !!A.teste, i: Object.fromEntries(Object.entries(s.itens).map(([k, x]) => [k, JSON.stringify(x)])) });
+      await DB.setAoVivo({ sala: codigo }, true, docVivo());
+    } catch (err) { console.error(err); toast('Não deu para abrir: ' + err.message); e.target.disabled = false; }
+  });
   el.querySelector('#mb-abrir')?.addEventListener('click', () => abrir(el.querySelector('#mb-data').value || diaNovo));
   el.querySelector('#mb-novo')?.addEventListener('click', () => {
     if (v.fase === 'jogo' && !confirm('Há um jogo a ser marcado. Abrir outro mesmo assim?')) return;

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070707">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Jogo ao vivo</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=76">
+  <style>
+    main { max-width: 620px; margin: 0 auto; padding: 16px 16px 60px; }
+    #av-estado { text-align: center; font-size: 13px; color: var(--mute); padding: 4px 0 8px; }
+    #av-estado.mal { color: var(--amarelo); font-weight: 700; }
+    #av-codigo { font-size: 32px; letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <main><div id="av-estado" role="status"></div><div id="av"><p class="centro">A abrir…</p></div></main>
+  <script type="module" src="aovivo.js?v=1"></script>
+</body>
+</html>
