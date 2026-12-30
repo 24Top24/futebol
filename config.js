@@ -12,4 +12,4 @@ export const FIREBASE_CONFIG = {
 
 // 🔔 Avisos no telemóvel (v179): endereço do Cloudflare Worker que envia as notificações (futebol-codigo/avisos-worker).
 // Vazio = a app não chama o Worker (os avisos e lembretes de 30 em 30 min continuam, se o Worker estiver publicado).
-export const AVISOS_URL = '';
+export const AVISOS_URL = 'https://futebolada-avisos.futebolada-avisos.workers.dev';
