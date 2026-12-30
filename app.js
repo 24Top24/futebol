@@ -3745,7 +3745,7 @@ async function barraModerador(K, mod) {
     try {
       const S = await import('./sala.js?v=1'), eq = await A.ultimasEquipas(), agora = Date.now();
       const codigo = Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => 1 + (x % 8)).join('');
-      const j = { gameId: eq.id, data: eq.data, brancos: eq.brancos, pretos: eq.pretos, minTurno: 6, rondas: 2, fase: 'prep', inicioEpoch: 0, fimEpoch: 0, pausadoEm: 0, pausaTotal: 0,
+      const j = { gameId: eq.id, data: eq.data, brancos: eq.brancos, pretos: eq.pretos, minTurno: 6, rondas: 3, fase: 'prep', inicioEpoch: 0, fimEpoch: 0, pausadoEm: 0, pausaTotal: 0,
         eventos: [], penaltis: [], turnos: [], baliza: {}, grFixo: eq.grFixo || {}, ladoInicio: eq.ladoInicio || null };
       const s = { ap: 'criador', n: 0, itens: {} }; S.apanhar(s, j, agora); s.itens.m = { v: agora, d: s.ap, x: { teste: !!A.teste } };
       await DB.criarSala(codigo, { criado: agora, expira: agora + 6 * 3600000, teste: !!A.teste, i: Object.fromEntries(Object.entries(s.itens).map(([k, x]) => [k, JSON.stringify(x)])) });
