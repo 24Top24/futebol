@@ -3,8 +3,8 @@ import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVot
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=27';
-import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=9';
-import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=17';
+import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=10';
+import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=18';
 import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
