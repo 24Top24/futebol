@@ -3,7 +3,7 @@
 // resumo físico do jogo (velocidade, zonas, sprints), heatmap no campo e o cartão partilhável (imagem).
 import { dnaJogo, recordes, tendencias, sentidoEpoca, dadosCartao, medalhas, epocaDe } from './conquistas.js?v=6';
 import { textoDesafio, avaliarDesafios, desafiosMesDeGames, progressoMes, desafiosCumpridosJogos, desafiosMesCumpridos } from './desafios.js?v=5';
-import { ZONAS_VEL, LIM_KMH, ZONAS_FC, tercos, estatFisicas, velMedia } from './fisico.js?v=9';
+import { ZONAS_VEL, LIM_KMH, ZONAS_FC, tercos, estatFisicas, velMedia, jogoCurto } from './fisico.js?v=10';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pt = (v, d = 1) => (v == null ? '–' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('pt-PT'));
@@ -73,8 +73,8 @@ export function htmlEstatFisicas(jogos, { admin = false } = {}) {
     ${E.zonas ? `<div class="mute fis-leg">Tempo em cada zona de velocidade (km/h)</div><div class="zbar">${E.zonas.map((z, i) => `<i class="z${i}" style="width:${(z / tot) * 100}%"></i>`).join('')}</div>
       <div class="zleg">${E.zonas.map((z, i) => `<span><i class="z${i}"></i>${ZONAS_VEL[i]} <small>${lim[i]} · ${pc(z)} %</small></span>`).join('')}</div>` : ''}
     <h4>Jogo a jogo</h4><table class="fis-tab"><tr><th>Jogo</th><th>Máx.<small>km/h</small></th><th>Média<small>km/h</small></th><th>Dist.<small>km</small></th><th>Sprints</th></tr>
-      ${L.map(({ id, fis }) => `<tr><td><a class="lnk-j" href="#jogo=${esc(id)}">${esc(diaPT(fis.data))}</a></td><td>${pt(fis.vmax?.kmh)}</td><td>${pt(velMedia(fis))}</td><td>${fis.m ? pt(fis.m / 1000, 2) : '–'}</td><td>${velMedia(fis) == null ? '–' : fis.nSprints ?? 0}</td></tr>`).join('')}</table>
-    <p class="mute" style="font-size:12px;margin:8px 0 0">A média conta o jogo todo, também o tempo parado e na baliza.${E.nVel < E.n ? ' «–»: jogo sem velocidade fiável (GPS fraco ou ficheiro antigo), que não entra na média.' : ''}</p></section>`;
+      ${L.map(({ id, fis }) => `<tr><td><a class="lnk-j" href="#jogo=${esc(id)}">${esc(diaPT(fis.data))}</a>${jogoCurto(fis) ? ' *' : ''}</td><td>${pt(fis.vmax?.kmh)}</td><td>${pt(velMedia(fis))}</td><td>${fis.m ? pt(fis.m / 1000, 2) : '–'}</td><td>${velMedia(fis) == null ? '–' : fis.nSprints ?? 0}</td></tr>`).join('')}</table>
+    <p class="mute" style="font-size:12px;margin:8px 0 0">A média conta o jogo todo, também o tempo parado e na baliza.${E.semVel ? ' «–»: jogo sem velocidade fiável (GPS fraco ou ficheiro antigo), que não entra na média.' : ''}${E.nCurtos ? ' * Menos de 1 km registado: não entra nas médias.' : ''}</p></section>`;
 }
 
 // Administração → Saúde: uma linha por jogador, com os mesmos números. Só o administrador.
