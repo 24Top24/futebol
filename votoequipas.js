@@ -83,7 +83,8 @@ export function ligarContagem(el, aoFechar) {
 }
 
 // Cartão da votação (Início e 🛡 Moderador). v = jogo ao vivo; votos = votos desta chave; eu = o meu jogador (ou null);
-// nome(id) → nome a mostrar. Quem não é convocado ou não entrou vê as opções e a contagem, sem botões.
+// nome(id) → nome a mostrar. Quem não é convocado ou não entrou vê as opções, sem botões. A contagem só aparece depois de
+// fechar, também para os moderadores (Rui, 30/12: ver os votos a meio condicionava quem ainda não tinha votado).
 export function htmlVotacao(v, votos, eu, nome, { moderador = false, link = '' } = {}) {
   const opcoes = v.opcoes || [], n = contarVotos(opcoes, votos), prazo = v.prazo || 0;
   const aberta = Date.now() < prazo, convocado = !!eu && (v.sel || []).includes(eu.id);
@@ -96,9 +97,9 @@ export function htmlVotacao(v, votos, eu, nome, { moderador = false, link = '' }
   const camisolas = votos.filter((x) => x.so);
   return `<section class="cartao votacao"><div class="cartao-tit">🗳 Escolhe as equipas — jogo de ${esc((v.data || '').split('-').reverse().join('/'))}</div>
     <p class="mute" style="margin:0 0 6px">${aberta ? `A votação fecha daqui a <b data-prazo="${prazo}">${faltaTexto(prazo - Date.now())}</b>` : '<b>Votação fechada.</b> Fica a mais votada (em empate, a mais equilibrada).'}
-      · votam os ${(v.sel || []).length} convocados, com sessão iniciada.</p>
+      · votam os ${(v.sel || []).length} convocados, com sessão iniciada.${aberta ? ' Os votos de cada opção só aparecem quando fechar.' : ''}</p>
     ${cond.length ? `<details class="mute" style="margin:0 0 8px"><summary>Condicionantes de quem abriu o jogo (${cond.length})</summary>${cond.map((c) => `<div>${c}</div>`).join('')}</details>` : ''}
-    ${opcoes.map((o, k) => `<div class="opcao ${meu?.k === k ? 'on' : ''}"><b>Opção ${k + 1}</b> <span class="mute">· ⚪ ${Math.round(o.ovA ?? 0)} vs ⚫ ${Math.round(o.ovB ?? 0)} · ${n[k]} voto${n[k] === 1 ? '' : 's'}</span>
+    ${opcoes.map((o, k) => `<div class="opcao ${meu?.k === k ? 'on' : ''}"><b>Opção ${k + 1}</b> <span class="mute">· ⚪ ${Math.round(o.ovA ?? 0)} vs ⚫ ${Math.round(o.ovB ?? 0)}${aberta ? '' : ` · ${n[k]} voto${n[k] === 1 ? '' : 's'}`}</span>
       <div>⚪ ${lista(o.A || [])}</div><div>⚫ ${lista(o.B || [])}</div>
       ${aberta && convocado ? `<button class="peq ${meu?.k === k ? 'prim' : ''}" data-voto-eq="${k}">${meu?.k === k ? '✅ O meu voto' : 'Votar nesta'}</button>` : ''}</div>`).join('')}
     ${aberta && !eu ? '<p class="mute">Entra no teu perfil (👤 Eu) para votar.</p>' : ''}

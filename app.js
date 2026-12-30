@@ -5,7 +5,7 @@ import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, ca
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
 import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=10';
 import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=18';
-import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=3';
+import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequipas.js?v=4';
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
 import { dnaJogo } from './conquistas.js?v=6';
@@ -204,7 +204,7 @@ function cartaoJogo(o) {
 
 // Cartões do topo (Início e Jogos): jogo aberto à espera de equipas, e o jogo das equipas mais recentes (próximo / ao vivo / último).
 // desafiosPrimeiro: os meus desafios por cima do cartão do próximo jogo (Início do próprio).
-// 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; todos veem a contagem.
+// 🗳 Votação das equipas no Início (Rui, 18/11): os convocados com sessão votam até ao prazo; a contagem só aparece depois de fechar.
 // Link do Início desta liga (para pedir os votos no grupo).
 const linkLiga = () => `${location.origin}${location.pathname}${location.hash.split('/')[0] || '#'}/`;
 let emprestadosVistos = false;
@@ -3378,7 +3378,7 @@ function secEquipas(el, X = A.ctxEq) {
     Object.assign(VV, { opcoes: ops.map(opcaoPub), escolhida: null, opcoesTs, prazo, nomes });
     X.publicar({ opcoes: VV.opcoes, escolhida: null, opcoesTs, prazo, nomes });
   }
-  // Votação (moderador): contagem, camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
+  // Votação (moderador): contagem (só depois de fechar), camisolas e, passado o prazo, escolhe sozinho a mais votada (empate → a mais equilibrada).
   async function votacaoMod(ops) {
     const box = g('vot-mod'); if (!box || !VV?.opcoesTs || !VV.prazo) return;
     const chave = VV.opcoesTs, votos = await DB.listVotosEquipas(String(chave)).catch(() => null);
