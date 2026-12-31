@@ -1,6 +1,6 @@
 // Service worker da app instalável (PWA). Rede primeiro: abre sempre a versão mais recente quando há rede;
 // sem rede mostra a última que viu. Os dados (Firestore) precisam sempre de rede — não são guardados aqui.
-const CACHE = 'futebolada-v179';
+const CACHE = 'futebolada-v180';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -36,7 +36,7 @@ self.addEventListener('push', (e) => {
   let p = {}; try { p = e.data?.json() || {}; } catch { p = { data: { texto: e.data?.text() } }; }
   const d = p.data || p, n = p.notification || {};
   e.waitUntil(self.registration.showNotification(d.titulo || n.title || 'Futebolada', {
-    body: d.texto || n.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || undefined, renotify: !!d.tag,
+    body: d.texto || n.body || '', icon: 'icon-192.png', badge: 'badge-96.png', tag: d.tag || undefined, renotify: !!d.tag,
     data: { url: new URL(d.url || './', self.registration.scope).href },
   }));
 });
