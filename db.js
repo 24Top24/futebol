@@ -1,8 +1,11 @@
 // Camada de dados: Firestore se houver configuração, senão localStorage (modo demo).
 // Votantes não fazem login: escolhem o perfil e provam-no UMA vez com o PIN (liga o browser ao jogador).
 // Só o admin faz login (Google).
-import { FIREBASE_CONFIG } from './config.js?v=7';
+import { FIREBASE_CONFIG, AVISOS_URL } from './config.js?v=8';
 import { cartaSemGR } from './ranking.js?v=42';
+
+// 🔔 Avisa o Worker dos avisos (v179) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
+const avisar = (caminho, corpo) => { if (AVISOS_URL) fetch(AVISOS_URL + caminho, { method: 'POST', body: JSON.stringify(corpo), keepalive: true }).catch(() => {}); };
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
@@ -128,6 +131,7 @@ function demoDb() {
       ver(); const t = setInterval(ver, 700); return () => clearInterval(t);
     },
     async getModeracao(d) { return (s.moderacao ||= {})[d] || null; },
+    async tokenAvisos() { return null; }, async guardarAviso() {}, async apagarAviso() {}, async avisoTeste() {},
     async setModeracao(d, v) { (s.moderacao ||= {})[d] = v; save(); },
     // Só para testes: simula outro browser.
     trocarUid() { uid = novoToken(); localStorage.setItem('futebol-demo-uid', uid); },
@@ -552,7 +556,7 @@ async function fireDb() {
     saveResultado: (id, d) => setDoc(D('resultados', id), d),
     // Resumo público de cada jogo (sem dados de saúde): alimenta as estatísticas do link geral.
     listJogosPub: () => list('jogos'),
-    saveJogoPub: (id, d) => setDoc(D('jogos', id), d).then(mexeu),
+    saveJogoPub: (id, d) => setDoc(D('jogos', id), d).then(mexeu).then(() => { if (/"fase":"fim"/.test(d?.json || '')) avisar('/jogo', { liga: L(), id }); }),
     deleteJogoPub: (id) => deleteDoc(D('jogos', id)).then(mexeu),
     // Jogo de hoje ao vivo: aovivo/jogo (todos leem; escrevem moderadores e admin), em tempo real.
     // d: 'jogo' (o a sério) ou 'teste' (jogo de teste dos moderadores, não conta para nada).
@@ -567,13 +571,23 @@ async function fireDb() {
     getFavoritos: (votante) => get('favoritos', votante),
     saveFavoritos: (d) => setDoc(D('favoritos', d.votante), d),
     listFavoritos: () => list('favoritos'),
-    setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }),
+    setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }).then(() => { if (d === 'jogo' && (v?.opcoesTs || v?.fase === 'aberto')) avisar('/equipas', { liga: L() }); }),
     ouvirAoVivo: (cb, d = 'jogo') => fs.onSnapshot(D('aovivo', d), (x) => cb(x.exists() ? x.data() : null), (e) => console.error(e)),
     // Jogo ao vivo em vários aparelhos (sala.js): salas/{código de 6 algarismos}, na raiz. Só moderadores e admin criam; quem tem o código marca.
     criarSala: (codigo, d) => setDoc(doc(db, 'salas', codigo), d),
     // moderacao/chave = chave do link (só moderadores com PIN e o admin leem; só o admin escreve).
     getModeracao: (d) => get('moderacao', d),
     setModeracao: (d, v) => setDoc(D('moderacao', d), v),
+    // 🔔 Avisos no telemóvel (v159): token do Firebase Cloud Messaging deste telemóvel em avisos/{uid} da liga.
+    // O Worker dos avisos (futebol-codigo/avisos-worker) lê-os para pedir os votos. fs.setDoc direto: não apaga as caches.
+    async tokenAvisos(reg) {
+      const m = await import(SDK + 'firebase-messaging.js');
+      if (!(await m.isSupported().catch(() => false))) return null;
+      return m.getToken(m.getMessaging(app), { serviceWorkerRegistration: reg });
+    },
+    async guardarAviso(d) { const uid = await this.uid(); await fs.setDoc(D('avisos', uid), { ...d, ts: Date.now() }); },
+    async apagarAviso() { const u = await atual(); if (u) await fs.deleteDoc(D('avisos', u.uid)).catch(() => {}); },
+    async avisoTeste() { avisar('/teste', { liga: L(), uid: await this.uid() }); },
   };
   };
   const base = fazer(() => LIGA_APP);
