@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Câmara · Futebol 360</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#0e1114;color:#fff;font:17px/1.45 system-ui,sans-serif}
+main{max-width:680px;margin:0 auto;padding:20px 16px 60px}h1{font-size:24px;margin:0 0 12px}h2{font-size:18px;margin:26px 0 8px}
+.cx{background:#181d22;border-radius:12px;padding:14px;margin:10px 0}.suave{color:#9aabbb}.mau{color:#ff7070}.aviso{color:#ffb020}
+.grande{font-size:21px;font-weight:700}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 0}dt{color:#9aabbb}dd{margin:0;overflow-wrap:anywhere}
+button{font:inherit;font-weight:700;min-height:48px;padding:10px 16px;border:0;border-radius:12px;background:#2f7bff;color:#fff;margin:4px 6px 4px 0;cursor:pointer}
+button.cinza{background:#39424c}button.perigo{background:#b3261e}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:3px solid #fff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:60vh;overflow:auto;margin:8px 0 0}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Câmara · Futebol 360</h1>
+<div id="fora" class="cx" hidden><p>Só o administrador vê esta página.</p><button id="entrar">Entrar com o Google</button></div>
+<p id="erro" class="mau" role="alert" hidden></p>
+<div id="dentro" hidden>
+  <div id="pedidos"></div>
+  <section class="cx" aria-live="polite"><div id="titulo" class="grande">A ler…</div><div id="quando" class="suave"></div><dl id="dados"></dl></section>
+  <h2>Ordens</h2>
+  <div><button id="tentar">Tentar já</button><button id="saltar" class="perigo">Saltar golo</button><button id="diario" class="cinza">Pedir diário completo</button></div>
+  <p id="ordem" class="suave" role="status"></p><div id="respostas"></div>
+  <h2>Diário</h2>
+  <button id="recente" class="cinza">Ver o recente</button><button id="completo" class="cinza">Ver o completo</button><button id="copiar" class="cinza" hidden>Copiar</button>
+  <pre id="texto" tabindex="0" hidden></pre>
+</div></main>
+<script type="module">
+import * as D from './camara360-dados.js';
+const $ = (id) => document.getElementById(id), VALE = 30;
+const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
+const hora = (t) => t ? new Date(Number(t)).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+const ha = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'agora mesmo' : m < 60 ? `há ${m} min` : m < 2880 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dias`; };
+const FASE = { PRONTA: 'Parada, pronta para gravar', A_GRAVAR: 'A gravar o jogo', A_PUBLICAR: 'A publicar os golos', FEITO: 'Golos publicados' }, NOME = { tentar: 'Tentar já', saltar: 'Saltar golo', diario: 'Diário completo' };
+const PASSO = { parar: 'parar a câmara', jogo: 'esperar pelo jogo do relógio', youtube: 'enviar para o YouTube', site: 'pôr no site', avisar: 'avisar' };
+const passo = (p) => { const [a, n] = String(p || '').split(':'); return n ? `${a === 'buscar' ? 'ir buscar à câmara' : 'converter'} o golo ${n}` : PASSO[a] || a; };
+let estado = null, dada = null, largar = null;
+const falha = (e) => { $('erro').hidden = false; $('erro').textContent = /permission/i.test(e?.code || e?.message || '') ? 'Esta conta não tem acesso, ou as regras novas ainda não estão publicadas.' : 'Não deu: ' + (e?.message || e); };
+const tentar = (f) => async (ev) => { const b = ev?.currentTarget; $('erro').hidden = true; if (b) b.disabled = true; try { await f(); } catch (e) { falha(e); } finally { if (b) b.disabled = false; pintar(); } };
+const golo = () => estado?.fase === 'A_PUBLICAR' && /^(buscar|converter):(\d+)$/.exec(estado.passo || '')?.[2];
+function pintar() {
+  const e = estado, g = golo();
+  $('tentar').disabled = !e || e.fase !== 'A_PUBLICAR'; $('saltar').disabled = !g; $('saltar').textContent = g ? `Saltar o golo ${g}` : 'Saltar golo'; $('diario').disabled = !e;
+  $('dados').replaceChildren(); $('respostas').replaceChildren();
+  if (!e) { $('titulo').textContent = 'Ainda não chegou nada do telemóvel'; $('quando').textContent = 'Na app: ⚙ → Ligar ao site.'; return; }
+  $('titulo').textContent = (FASE[e.fase] || e.fase) + (e.fase === 'A_PUBLICAR' ? ` · passo ${e.passoN} de ${e.passoTotal}` : '') + (e.teste ? ' (teste)' : '');
+  $('quando').textContent = `Última notícia ${ha(e.ts)} (${hora(e.ts)}), por ${e.rede}`;
+  const l = (k, v, c) => { if (v == null || v === '') return; $('dados').append(el('dt', k), el('dd', v, c)); };
+  if (e.fase === 'A_PUBLICAR') { l('Passo', passo(e.passo)); l('À espera', e.aviso, 'aviso'); l('Trabalho', e.trabalho + (e.avanco ? `, último avanço ${ha(e.avanco)}` : ''));
+    if (e.pendurada) l('Pendurada', 'Sem avanço há muito tempo. ' + (e.comoSoltar || ''), 'mau'); }
+  if (e.erro) l('Último erro', `${hora(e.erroTs)} · ${e.erro}`, 'mau');
+  if (e.nGolos) l('Golos', e.nGolos + (e.saltados ? ` (saltados: ${e.saltados})` : ''));
+  if (e.camHora) l('Câmara', [e.camResponde ? (e.camGrava === true ? 'a gravar' : e.camGrava === false ? 'PARADA' : 'ligada') : 'sem ligação', e.camBateria != null && `bateria ${e.camBateria} %`, e.camMinutos != null && `cabem ${e.camMinutos} min`, `vista ${ha(e.camHora)}`].filter(Boolean).join(' · '));
+  l('Telemóvel', [e.bateria != null && `bateria ${e.bateria} %`, e.livreMb != null && `${Math.round(e.livreMb / 1000)} GB livres`, `app ${e.versao}`].filter(Boolean).join(' · '));
+  let rs = []; try { rs = JSON.parse(e.respostas || '[]'); } catch { /* estado antigo */ }
+  for (const r of rs.reverse()) { const d = el('div', null, 'cx'); d.append(el('div', `${NOME[r.tipo] || r.tipo} · ${hora(r.ts)}`, 'suave'), el('div', r.texto)); $('respostas').append(d); }
+  if (dada && rs.some((r) => r.id === dada.id)) { dada = null; $('ordem').textContent = 'O telemóvel respondeu.'; }
+}
+async function mandar(tipo, n) {
+  const o = { id: crypto.randomUUID(), tipo, golo: n || 0, minutos: VALE }; await D.ordenar(o); dada = o;
+  $('ordem').textContent = `«${NOME[tipo]}» enviada. O telemóvel vê-a em cerca de 2 min durante um jogo, ou até 15 min fora dele. Vale ${VALE} min e corre uma só vez.`;
+}
+$('tentar').onclick = tentar(() => mandar('tentar'));
+$('saltar').onclick = tentar(async () => { const g = golo(); if (g && confirm(`Saltar o golo ${g}? Fica fora deste vídeo. O vídeo dele continua na câmara.`)) await mandar('saltar', Number(g)); });
+$('diario').onclick = tentar(() => mandar('diario'));
+const porHoras = (t) => t.replace(/^(\d{13}) /gm, (_, x) => hora(x) + '  ');
+const mostrar = (ds, nada) => { $('texto').hidden = false; $('copiar').hidden = !ds.length; $('texto').textContent = ds.length ? porHoras(ds.map((d) => d.texto).join('\n')) : nada; $('texto').scrollTop = 1e9; };
+$('recente').onclick = tentar(async () => mostrar(await D.recente(), 'Ainda não há diário.'));
+$('completo').onclick = tentar(async () => { const c = await D.completo(), t = Math.max(0, ...c.map((x) => x.ts)); const u = c.filter((x) => x.ts === t).sort((a, b) => a.n - b.n);
+  $('texto').hidden = false; $('copiar').hidden = !u.length; $('texto').textContent = u.length ? `Recebido a ${hora(t)}\n` + porHoras(u.map((x) => x.texto).join('')) : 'Ainda não chegou nenhum. Carrega em «Pedir diário completo».'; });
+$('copiar').onclick = tentar(() => navigator.clipboard.writeText($('texto').textContent));
+async function verPedidos() {
+  const c = $('pedidos'); c.replaceChildren();
+  for (const p of await D.pedidos()) {
+    const d = el('div', null, 'cx'), s = el('button', 'Aprovar'), n = el('button', 'Recusar', 'cinza');
+    d.append(el('div', 'Um telemóvel quer ligar-se', 'grande'), el('p', `${p.modelo} · código ${p.codigo} · ${hora(p.ts)}. Aprova só se o código no telemóvel for este.`), s, n);
+    s.onclick = tentar(async () => { await D.aprovar(p.uid); await verPedidos(); }); n.onclick = tentar(async () => { await D.recusar(p.uid); await verPedidos(); }); c.append(d);
+  }
+}
+$('entrar').onclick = tentar(() => D.entrar());
+D.aoMudarConta((mail) => { $('fora').hidden = !!mail; $('dentro').hidden = !mail; largar?.(); largar = null; $('erro').hidden = true; if (!mail) return;
+  largar = D.verEstado((e) => { estado = e; pintar(); }, falha); verPedidos().catch(falha); });
+setInterval(() => estado && pintar(), 30000);
+</script></body></html>
