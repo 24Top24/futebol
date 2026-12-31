@@ -571,7 +571,7 @@ async function fireDb() {
     getFavoritos: (votante) => get('favoritos', votante),
     saveFavoritos: (d) => setDoc(D('favoritos', d.votante), d),
     listFavoritos: () => list('favoritos'),
-    setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }).then(() => { if (d === 'jogo' && v?.opcoesTs) avisar('/equipas', { liga: L() }); }),
+    setAoVivo: (v, junta = true, d = 'jogo') => setDoc(D('aovivo', d), v, { merge: junta }).then(() => { if (d === 'jogo' && (v?.opcoesTs || v?.fase === 'aberto')) avisar('/equipas', { liga: L() }); }),
     ouvirAoVivo: (cb, d = 'jogo') => fs.onSnapshot(D('aovivo', d), (x) => cb(x.exists() ? x.data() : null), (e) => console.error(e)),
     // Jogo ao vivo em vários aparelhos (sala.js): salas/{código de 6 algarismos}, na raiz. Só moderadores e admin criam; quem tem o código marca.
     criarSala: (codigo, d) => setDoc(doc(db, 'salas', codigo), d),

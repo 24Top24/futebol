@@ -13,6 +13,14 @@ const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.pla
 const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const chave = () => LS + (DB.ligaAtual() || 'fs');
 const ligado = () => lsGet('avisos-on') === '1';
+// Tipos de aviso (Rui, 31/12): todos ligados por defeito; cada um desliga os que não quer. Guardados em avisos/{uid}.tipos
+// (só os desligados, = false) e em localStorage 'avisos-tipos'.
+export const TIPOS = [['jogo', '📋 Jogo novo marcado'], ['votacao', '🗳 Votações (equipas e MVP) e lembretes'], ['golos', '🎬 Golos e jogo completo disponíveis'],
+  ['resumo', '📊 Resumo do jogo (quando não jogaste)'], ['novidades', '📣 Novidades da app']];
+const tiposOff = () => { try { return JSON.parse(lsGet('avisos-tipos') || '{}') || {}; } catch { return {}; } };
+const htmlTipos = () => `<div class="av-tipos" style="margin-top:6px">${TIPOS.map(([k, t]) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px">
+  <input type="checkbox" data-av-tipo="${k}" ${tiposOff()[k] === false ? '' : 'checked'} style="width:auto"> ${t}</label>`).join('')}</div>`;
+const lerTipos = (el) => { const o = {}; el.querySelectorAll('[data-av-tipo]').forEach((c) => { if (!c.checked) o[c.dataset.avTipo] = false; }); return o; };
 
 // 'ativo' | 'por-ativar' | 'negado' | 'ios-instalar' | 'ios-atualizar' | 'sem-suporte'
 export function estadoAvisos() {
@@ -23,17 +31,18 @@ export function estadoAvisos() {
   return Notification.permission === 'granted' && ligado() ? 'ativo' : 'por-ativar';
 }
 
-async function registar(player, slug) {
+async function registar(player, slug, forcar = false) {
   const reg = await navigator.serviceWorker.ready;
   const token = await DB.tokenAvisos(reg);
   if (!token) throw new Error('Este browser não recebe avisos');
-  const k = chave(), novo = `${token}|${player}|${slug}`, antes = lsGet(k) || '';
-  if (antes.startsWith(novo + '|') && Date.now() - Number(antes.split('|')[3] || 0) < 7 * 864e5) return;
-  await DB.guardarAviso({ token, player, slug, plat: ios() ? 'ios' : /Android/i.test(navigator.userAgent) ? 'android' : 'outro' });
+  const tipos = tiposOff(), k = chave(), novo = `${token}|${player}|${slug}|${JSON.stringify(tipos)}`, antes = lsGet(k) || '';
+  if (!forcar && antes.startsWith(novo + '|') && Date.now() - Number(antes.slice(novo.length + 1) || 0) < 7 * 864e5) return;
+  await DB.guardarAviso({ token, player, slug, tipos, plat: ios() ? 'ios' : /Android/i.test(navigator.userAgent) ? 'android' : 'outro' });
   lsSet(k, `${novo}|${Date.now()}`);
 }
 
-export async function ativarAvisos(player, slug) {
+export async function ativarAvisos(player, slug, tipos = null) {
+  if (tipos) lsSet('avisos-tipos', JSON.stringify(tipos));
   if (await Notification.requestPermission() !== 'granted') return false;
   await registar(player, slug);
   lsSet('avisos-on', '1');
@@ -67,24 +76,32 @@ export function ligarBlocoAvisos(el, player, slug, toast) {
   const e = estadoAvisos();
   el.innerHTML = `<b>🔔 Avisos no telemóvel</b>
     <div class="mute">${e === 'ativo' ? 'Ligados: recebes um aviso quando abre a votação das equipas, para votares no MVP e um lembrete se te esqueceres.'
-      : e === 'por-ativar' ? 'Recebe um aviso quando abre a votação das equipas e para votares no MVP depois do jogo.' : AJUDA[e]}</div>
+      : e === 'por-ativar' ? 'Recebe no telemóvel os avisos que escolheres (vêm todos ligados; desliga os que não queres).' : AJUDA[e]}</div>
+    ${['ativo', 'por-ativar'].includes(e) ? htmlTipos() : ''}
     ${e === 'ativo' ? '<button class="peq" id="av-off" style="margin-top:6px">Desligar os avisos</button>'
       : e === 'por-ativar' ? '<button class="peq prim" id="av-on" style="margin-top:6px">🔔 Ativar avisos</button>' : ''}`;
+  // Com os avisos ligados, mudar um tipo grava logo.
+  if (e === 'ativo') el.querySelectorAll('[data-av-tipo]').forEach((c) => (c.onchange = async () => {
+    lsSet('avisos-tipos', JSON.stringify(lerTipos(el)));
+    try { await registar(player, slug, true); toast('Avisos atualizados ✔'); } catch (err) { console.error(err); toast('Não deu para gravar — tenta outra vez'); }
+  }));
   el.querySelector('#av-on')?.addEventListener('click', async (ev) => {
     ev.target.disabled = true;
-    try { toast((await ativarAvisos(player, slug)) ? 'Avisos ligados ✔' : 'Sem autorização — os avisos ficaram desligados'); }
+    try { toast((await ativarAvisos(player, slug, lerTipos(el))) ? 'Avisos ligados ✔' : 'Sem autorização — os avisos ficaram desligados'); }
     catch (err) { console.error(err); toast('Não deu para ligar os avisos: ' + (err.message || err)); }
     ligarBlocoAvisos(el, player, slug, toast);
   });
   el.querySelector('#av-off')?.addEventListener('click', async () => { await desativarAvisos(); toast('Avisos desligados'); ligarBlocoAvisos(el, player, slug, toast); });
 }
 
-// Cartão no Início do jogador: só enquanto não os ligou (ou no iPhone sem a app no ecrã principal). «Agora não» = 30 dias sem aparecer.
+// Cartão no Início do jogador, logo ao abrir: só enquanto não os ligou (ou no iPhone sem a app no ecrã principal), com os tipos todos
+// já escolhidos. «Agora não» = 7 dias sem aparecer.
 export function htmlAvisoInicio() {
   const e = estadoAvisos();
-  if (!['por-ativar', 'ios-instalar'].includes(e) || Date.now() - Number(lsGet('avisos-dispensa') || 0) < 30 * 864e5) return '';
-  return `<div class="aviso" id="av-inicio"><span class="ic">🔔</span><div><b>Avisos para votar</b><p>${e === 'por-ativar'
-    ? 'Recebe no telemóvel um aviso quando abre a votação das equipas e para votares no MVP.' : AJUDA[e]}</p>
+  if (!['por-ativar', 'ios-instalar'].includes(e) || Date.now() - Number(lsGet('avisos-dispensa') || 0) < 7 * 864e5) return '';
+  return `<div class="aviso" id="av-inicio"><span class="ic">🔔</span><div><b>Liga os avisos no telemóvel</b><p>${e === 'por-ativar'
+    ? 'Jogo novo, votações, golos e resumo do jogo, e novidades da app. Desliga os que não quiseres.' : AJUDA[e]}</p>
+    ${e === 'por-ativar' ? htmlTipos() : ''}
     <p><button class="peq" id="av-agora-nao">Agora não</button></p></div>${e === 'por-ativar' ? '<button class="peq prim" id="av-ativar">Ativar</button>' : ''}</div>`;
 }
 export function ligarAvisoInicio(raiz, player, slug, toast) {
@@ -92,7 +109,7 @@ export function ligarAvisoInicio(raiz, player, slug, toast) {
   box.querySelector('#av-agora-nao').onclick = () => { lsSet('avisos-dispensa', String(Date.now())); box.remove(); };
   box.querySelector('#av-ativar')?.addEventListener('click', async (ev) => {
     ev.target.disabled = true;
-    try { if (await ativarAvisos(player, slug)) { toast('Avisos ligados ✔'); box.remove(); } else { toast('Sem autorização — os avisos ficaram desligados'); box.remove(); lsSet('avisos-dispensa', String(Date.now())); } }
+    try { if (await ativarAvisos(player, slug, lerTipos(box))) { toast('Avisos ligados ✔'); box.remove(); } else { toast('Sem autorização — os avisos ficaram desligados'); box.remove(); lsSet('avisos-dispensa', String(Date.now())); } }
     catch (err) { console.error(err); toast('Não deu para ligar os avisos: ' + (err.message || err)); ev.target.disabled = false; }
   });
 }

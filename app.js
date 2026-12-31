@@ -9,7 +9,7 @@ import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequip
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
 import { dnaJogo } from './conquistas.js?v=6';
-import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=1';
+import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=2';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
 
