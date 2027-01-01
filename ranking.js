@@ -10,6 +10,11 @@ export const AREAS = [
   { k: 'gr', nome: 'Guarda-redes', ab: 'GR', peso: 0.6 },
 ];
 export const MIN_VOTOS = 3; // abaixo disto a área é "provisória"
+// Jogador importado de outra liga (emprestado, ou pessoa das 👥 Contas; Rui, 01/01/2027): valem as pontuações que trouxe até ter
+// 5 votos nesta liga; a partir daí só contam os votos desta. Fica marcado com players.desde quando passa a jogador.
+export const MIN_VOTOS_IMPORTADO = 5;
+export const foiImportado = (p) => !!(p.desde || p.emprestado);
+const minVotosDe = (p) => (foiImportado(p) ? MIN_VOTOS_IMPORTADO : MIN_VOTOS);
 export const NIVEIS = [
   { v: 1, nome: 'Fraco', pct: 0.2 },
   { v: 2, nome: 'Médio', pct: 0.5 },
@@ -189,6 +194,8 @@ function modeloDosVotos(votes, convivio) {
 const _semConv = {};
 
 // players: [{id,nome,convidado,nivel,...}], votes: [{voter, r:{targetId:{skip}|{rem..}}}], convivio = pontosConvivio(jogos)
+// opts.fora = { id: { ov, stats? } }: o que a pessoa traz das outras ligas (0–100 e, se houver, cada área 1–10) — só enquanto
+// não tem votos que cheguem aqui. Com stats a carta é normal (importada: true, sem «estimada»); só com ov é estimada.
 // opts.metodo = 'media' força o cálculo antigo (média aparada pesada) — usado também quando há menos de MODELO.minVotantes votantes.
 export function calcularCartas(players, votes, convivio = {}, opts = {}) {
   const cartas = {};
@@ -211,24 +218,32 @@ export function calcularCartas(players, votes, convivio = {}, opts = {}) {
       n[a.k] = vals.length;
     }
     for (const v of votes) { const r = v.r && v.r[p.id]; if (r && !r.skip) conhecem++; }
-    const provisoria = AREAS.some((a) => n[a.k] < MIN_VOTOS);
+    const provisoria = AREAS.some((a) => n[a.k] < minVotosDe(p));
     cartas[p.id] = { id: p.id, stats: st, n, conhecem, provisoria, overall: overallDe(st), metodo: mod ? 'modelo' : 'media' };
   }
   // Convidados com nota provisória (1–10): igual em todas as áreas sem votos suficientes.
   for (const p of players) {
     const c = cartas[p.id];
-    const nota = notaDe(p);
+    const F = p.notaFixa ? null : opts.fora?.[p.id], min = minVotosDe(p);
+    const nota = F?.ov != null ? F.ov / 10 : notaDe(p);
     if (nota == null) continue;
+    const faltam = AREAS.filter((a) => c.n[a.k] < min || p.notaFixa);
+    if (!faltam.length) continue;   // já tem os votos todos nesta liga: a nota de partida deixa de contar
+    if (F?.stats) {
+      for (const a of faltam) c.stats[a.k] = F.stats[a.k] ?? nota;
+      c.overall = overallDe(c.stats); c.importada = true; c.provisoria = false;
+      continue;
+    }
     // notaFixa (Rui, 09/11): a nota geral dada pelo admin manda sobre os votos (Cê Erre Setes, notas do print da outra app).
-    for (const a of AREAS) if (c.n[a.k] < MIN_VOTOS || p.notaFixa) c.stats[a.k] = nota;
+    for (const a of faltam) c.stats[a.k] = nota;
     c.overall = overallDe(c.stats);
     c.estimada = true;
   }
   // Convidados e jogadores sem votos suficientes: nível dado pelo admin → percentil do grupo.
-  const base = Object.values(cartas).filter((c) => !c.provisoria && !c.estimada);
+  const base = Object.values(cartas).filter((c) => !c.provisoria && !c.estimada && !c.importada);
   for (const p of players) {
     const c = cartas[p.id];
-    if (notaDe(p) != null || !(p.convidado || (c.provisoria && p.nivel))) continue;
+    if (c.importada || c.estimada || notaDe(p) != null || !(p.convidado || (c.provisoria && p.nivel))) continue;
     const nv = NIVEIS.find((x) => x.v === Number(p.nivel)) || NIVEIS[1];
     for (const a of AREAS) {
       if (c.n[a.k] >= MIN_VOTOS) continue;

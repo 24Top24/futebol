@@ -1,7 +1,7 @@
-import { DB, novoToken, novoPin } from './db.js?v=61';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados } from './ligas-ui.js?v=44';
+import { DB, novoToken, novoPin } from './db.js?v=62';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, importarCartas, cartaPropria } from './ligas-ui.js?v=45';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
-import { AREAS, NIVEIS, POSICOES, calcularCartas, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=42';
+import { AREAS, NIVEIS, POSICOES, calcularCartas, foiImportado, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=43';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
 import { resumoFisico, campoDeNuvem, somarGrelhas, gpsValido } from './fisico.js?v=10';
 import { htmlDNAJogo, htmlFisicoJogo, htmlEstatFisicas, htmlFisicoPlantel, htmlHeatmap, htmlConquistas, imagemCartao, jogosDe as jogosConq, htmlDesafiosAntes, htmlDesafiosJogo, htmlDesafioMes } from './conquistas-ui.js?v=18';
@@ -9,7 +9,7 @@ import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequip
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
 import { dnaJogo } from './conquistas.js?v=6';
-import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=2';
+import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=3';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
 
@@ -328,9 +328,19 @@ async function inicioEu(eu, { todos, res, games, vivo, votar }) {
       + htmlDesafiosJogo(j, eu, games.find((g) => g.id === j.gameId), { fis: fisJ })
       + (f.length ? `<section class="cartao"><div class="cartao-tit">🧬 Os teus destaques</div><ul class="dna-curto">${f.map((x) => `<li>${esc(x.txt)}</li>`).join('')}</ul></section>` : '');
   }
+  // 🆕 Importados de outra liga que já jogaram comigo e a quem ainda não dei nota: pede-se logo no Início.
+  let avaliar = '';
+  const imp = todos.filter((p) => p.ativo !== false && !p.convidado && p.id !== eu && foiImportado(p));
+  if (imp.length) {
+    const r0 = (await DB.getVotes(eu).catch(() => null))?.r || {}, comigo = res.filter((x) => idsJogaram([x.jogo]).has(eu));
+    const F = porVotar(eu, r0, imp).map((p) => ({ p, x: comigo.find((y) => idsJogaram([y.jogo]).has(p.id)) })).filter((y) => y.x);
+    if (F.length) avaliar = `<div class="opcao pedido"><b>🆕 Avalia ${F.map(({ p }) => esc(nomeDe(p))).join(', ')}</b>
+      <p class="mute" style="margin:4px 0 8px">${F.length > 1 ? 'Vieram' : 'Veio'} de outra liga e já ${F.length > 1 ? 'jogaram' : 'jogou'} contigo. Com 5 votos, a carta passa a ser só desta liga.</p>
+      <a class="btn prim peq" href="#votar=${esc(F[0].x.id)}">Dar nota</a></div>`;
+  }
   const mes = htmlDesafioMes(res, games, eu, { fisPorJogo: fis });
   const nada = !cima && !ultimo ? `<div class="cartao">${vazio('📋', 'Ainda não há equipas nem jogos teus.<br><small>O próximo jogo e os teus desafios aparecem aqui.</small>')}</div>` : '';
-  $app.innerHTML = `<div class="grelha2"><div>${htmlAvisoInicio()}${cima}${nada}${ultimo}</div><aside>${mes}${votar}
+  $app.innerHTML = `<div class="grelha2"><div>${htmlAvisoInicio()}${avaliar}${cima}${nada}${ultimo}</div><aside>${mes}${votar}
     <div class="linha" style="justify-content:center;gap:16px;margin:8px 0"><a href="#tabela">Classificação →</a><a href="#jogos">Todos os jogos →</a></div></aside></div>`;
   ligarAvisoInicio($app, eu, LINK, toast);   // 🔔 pede para ligar os avisos (até os ligar ou dizer «agora não»)
 }
@@ -1036,6 +1046,10 @@ function paraAtualizar(euId, r, tsVoto, jogos) {
 const notaCompleta = (rr) => rr?.skip || AREAS.every((a) => typeof rr?.[a.k] === 'number');
 const porVotar = (euId, r, todos) => todos.filter((p) => p.id !== euId && !notaCompleta(r[p.id]));
 
+// Jogador importado de outra liga (Rui, 01/01/2027): pede-se a nota aos colegas só depois do 1.º jogo dele nesta liga.
+const idsJogaram = (jogos) => new Set(jogos.filter((j) => j.fase === 'fim').flatMap((j) => [...(j.brancos || []), ...(j.pretos || [])].map((x) => x.id)));
+const jaSePede = (jogos) => { const J = idsJogaram(jogos); return (p) => !foiImportado(p) || J.has(p.id); };
+
 // Depois do PIN: vai para onde o jogador estava (votar ou o perfil "Eu").
 const seguir = (eu, todos) => (A.pubTab === 'eu' ? perfilEu(eu, todos) : votar(eu, todos));
 
@@ -1592,7 +1606,7 @@ async function perfilEu(eu, todos) {
     const meuVoto = await DB.getVotes(eu.id).catch(() => null);
     const ativos = new Set(todos.map((p) => p.id));
     const L = paraAtualizar(eu.id, meuVoto?.r || {}, meuVoto?.ts, res.map((x) => x.jogo)).filter((x) => ativos.has(x.id));
-    const N = porVotar(eu.id, meuVoto?.r || {}, todos);
+    const N = porVotar(eu.id, meuVoto?.r || {}, todos).filter(jaSePede(res.map((x) => x.jogo)));
     const nomes = (ps) => ps.slice(0, 5).map((p) => esc(nomeDe(p))).join(', ') + (ps.length > 5 ? ` e mais ${ps.length - 5}` : '');
     const linhas = [];
     if (N.length) linhas.push(`Ainda não deste nota a ${N.length === 1 ? '' : `${N.length} jogadores: `}<b>${nomes(N)}</b>. Se não conheces, carrega em "Não conheço".`);
@@ -1636,7 +1650,7 @@ async function votar(eu, todos) {
   const jogoSo = jSo ? JSON.parse(jSo.json || '{}') : null;
   const so = jogoSo ? new Set([...(jogoSo.brancos || []), ...(jogoSo.pretos || [])].map((x) => x.id)) : null;
   // Ordem (Rui, 18/11): primeiro quem aparece mais nos últimos 15 jogos, os inativos no fim; empates pelos jogos juntos.
-  const novos = new Set(porVotar(eu.id, r, todos).map((p) => p.id));   // ainda sem nota minha: marcados com 🆕
+  const novos = new Set(porVotar(eu.id, r, todos).filter(jaSePede(jogos)).map((p) => p.id));   // ainda sem nota minha: marcados com 🆕
   const nJogos = presencasRecentes(jogos);   // jogos feitos nos últimos 15: quem nunca apareceu neles fica no fim
   const alvos = todos.filter((p) => p.id !== eu.id && (!so || so.has(p.id)))
     .sort((a, b) => (nJogos[b.id] || 0) - (nJogos[a.id] || 0) || (juntos[b.id] || 0) - (juntos[a.id] || 0) || nomeDe(a).localeCompare(nomeDe(b), 'pt'));
@@ -1778,7 +1792,9 @@ function htmlCarta(p, c, d = null) {
 // =====================================================================
 // ADMIN  (#admin)
 // =====================================================================
-const A = { tab: 'jog', players: [], votes: [], games: [], sel: new Set(), restr: null };
+// Cartas da liga aberta, com o que cada um traz das outras ligas (A.fora) enquanto não tem votos que cheguem aqui.
+const cartasDe = (ps, conv = A.conv) => calcularCartas(ps, A.votes, conv, { fora: A.fora });
+const A = { fora: {}, tab: 'jog', players: [], votes: [], games: [], sel: new Set(), restr: null };
 
 async function paginaAdmin() {
   document.getElementById('titulo').textContent = 'Admin';
@@ -1806,8 +1822,8 @@ async function recarregar() {
   let perfis;
   let jogos;
   let minhas;
-  [A.players, perfis, A.votes, A.games, jogos, minhas] = await Promise.all([DB.listPlayers(), DB.listPerfis(), DB.listVotes(), DB.listGames(), DB.listJogosPub(),
-    DB.listMinhasCartas().catch(() => [])]);
+  [A.players, perfis, A.votes, A.games, jogos, minhas, A.fora] = await Promise.all([DB.listPlayers(), DB.listPerfis(), DB.listVotes(), DB.listGames(), DB.listJogosPub(),
+    DB.listMinhasCartas().catch(() => []), notasFora().catch(() => ({}))]);
   A.minhas = Object.fromEntries(minhas.map((x) => [x.id, x]));   // setas (ref. antes do último jogo) e Elo de cada um
   // Quem jogou com quem: só jogos terminados e registados (relógio/telemóvel) — equipas escolhidas não contam (Rui, 14/10).
   const reg = jogos.map((r) => { try { return JSON.parse(r.json || '{}'); } catch { return {}; } }).filter((j) => j.fase === 'fim');
@@ -1828,8 +1844,8 @@ async function ctxAdmin() {
   const conv = K ? (await DB.listPart(K, 'convidados')).filter((c) => !A.players.some((p) => p.id === c.id)).map((c) => ({ ...c, convidado: true, ativo: c.ativo !== false })) : [];
   const ps0 = [...A.players, ...conv];
   // Quem ainda não tem carta cá (convidado, carta provisória) joga com a nota que tem nas outras ligas.
-  const players = comNotaFora(ps0, calcularCartas(ps0.filter((p) => p.ativo !== false), A.votes, A.conv), await notasFora());
-  const cartasEq = calcularCartas(players.filter((p) => p.ativo !== false), A.votes, A.conv);
+  const players = comNotaFora(ps0, cartasDe(ps0.filter((p) => p.ativo !== false)), A.fora);
+  const cartasEq = cartasDe(players.filter((p) => p.ativo !== false));
   return {
     admin: true, players, cartas: cartasEq, games: A.games,
     elo: calcularElo((await resultadosValidos()).validos.map((r) => JSON.parse(r.json || '{}').jogo), cartasEq),
@@ -1855,19 +1871,20 @@ async function ctxAdmin() {
 // 👥 Contas e põe a lista dos emprestáveis no retrato dos moderadores — assim não depende de cada admin abrir a app.
 // No máximo uma vez por hora neste aparelho.
 async function notasDeTodasAsLigas() {
-  if (Date.now() - Number(lsGet('notas-todas') || 0) < 3600e3) return;
+  if (Date.now() - Number(lsGet('notas-todas-2') || 0) < 3600e3) return;
   if (!(await DB.para(null).isAdmin(await DB.user()).catch(() => false))) return;
   const ligas = [{ id: null }, ...(await DB.para(null).todasLigas().catch(() => []))];
-  const pessoas = await DB.listPessoas().catch(() => []);
+  const pessoas = await DB.listPessoas().catch(() => []), cache = {};
   for (const l of ligas) {
     const db = DB.para(l.id), lk = l.id || 'fs';
     try {
+      if (l.id !== (DB.ligaAtual() || null)) await importarCartas(lk, cache);   // (a liga aberta já o fez)
       const [players, votes, jogos] = await Promise.all([db.listPlayers(), db.listVotes(), db.listJogosPub()]);
       const reg = jogos.map((r) => { try { return JSON.parse(r.json || '{}'); } catch { return {}; } }).filter((j) => j.fase === 'fim');
-      const cartas = calcularCartas(players.filter((p) => p.ativo !== false), votes, pontosConvivio(reg));
+      const cartas = calcularCartas(players.filter((p) => p.ativo !== false), votes, pontosConvivio(reg), { fora: await notasFora(db) });
       for (const x of pessoas) {
         const c = cartas[x.ligas?.[lk]];
-        const v = c && !c.provisoria && !c.estimada ? c.overall : null;
+        const v = cartaPropria(c) ? c.overall : null;
         if (v != null && x.notas?.[lk] !== v) await db.notaPessoa(x.id, v);
       }
       const K = (await db.getSegredo('partilha').catch(() => null))?.chave;
@@ -1879,7 +1896,7 @@ async function notasDeTodasAsLigas() {
       await publicarMVP(db).catch((e) => console.error('MVP da liga', lk, e));
     } catch (e) { console.error('notas da liga', lk, e); }
   }
-  lsSet('notas-todas', String(Date.now()));
+  lsSet('notas-todas-2', String(Date.now()));
 }
 // Cartas de todos para a página Jogadores da liga aberta: o mesmo formato de antes de 29/10 (cartaPublica lê-o).
 function publicarCartasTodos(ps, cartas) {
@@ -1888,14 +1905,15 @@ function publicarCartasTodos(ps, cartas) {
       return { p: { nome: p.nome, alias: p.alias || '', foto: p.fotoPropria || p.foto || '' }, c: { stats: c.stats, overall: c.overall, posicao: c.posicao || null, provisoria: !!c.provisoria, estimada: !!c.estimada } }; }) });
 }
 async function publicarCartasPessoais() {
+  // Antes das cartas: os emprestados passam a jogadores e trazem a foto e as pontuações da outra liga.
+  try {
+    const n = await promoverEmprestados(), m = await importarCartas();
+    if (n) toast(`${n} emprestado(s) passaram a jogador da liga ✔`);
+    if (n || m) { await recarregar(); await publicarRetrato(); }   // os moderadores passam a tê-los no plantel
+  } catch (e) { console.error(e); }
   notasDeTodasAsLigas().catch((e) => console.error(e));
-  promoverEmprestados().then(async (n) => {
-    if (!n) return;
-    toast(`${n} emprestado(s) passaram a jogador da liga ✔`);
-    await recarregar(); await publicarRetrato();   // os moderadores passam a tê-los no plantel
-  }).catch((e) => console.error(e));
   const ativos = A.players.filter((p) => p.ativo !== false && !p.convidado);
-  const cartas = calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes, A.conv);
+  const cartas = cartasDe(A.players.filter((p) => p.ativo !== false));
   publicarNotasFora(cartas, A.players).catch((e) => console.error(e));   // a nota geral de cada um para as outras ligas onde joga
   // Cartas de todos publicadas nesta liga: acompanham as cartas de agora.
   DB.getPublic('cartas').then((pc) => pc?.visivel && publicarCartasTodos(A.players, cartas)).catch((e) => console.error(e));
@@ -1910,7 +1928,7 @@ async function publicarCartasPessoais() {
   const jogos = (await DB.listJogosPub()).map((x) => { try { return { id: x.id, ...JSON.parse(x.json || '{}') }; } catch { return null; } })
     .filter((j) => j?.fase === 'fim').sort((a, b) => (a.inicioEpoch || 0) - (b.inicioEpoch || 0));
   const ultimo = jogos.at(-1);
-  const cartasPesosAntes = ultimo ? calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes,
+  const cartasPesosAntes = ultimo ? cartasDe(A.players.filter((p) => p.ativo !== false),
     pontosConvivio(jogos.filter((j) => (j.inicioEpoch || 0) < ultimo.inicioEpoch))) : cartas;
   const foto10 = (cc) => ({ ov: cc?.overall ?? null, st: Object.fromEntries(AREAS.map((a) => [a.k, cc?.stats[a.k] != null ? Math.round(cc.stats[a.k] * 10) : null])) });
   const dataJogo = ultimo ? dataDe(ultimo) : null;
@@ -2048,14 +2066,14 @@ async function publicarRetrato() {
   if (!K) return;
   // Os moderadores (com PIN) leem a chave em moderacao/chave para fazer equipas e marcar sem o link.
   if ((await DB.getModeracao('chave').catch(() => null))?.chave !== K) await DB.setModeracao('chave', { chave: K });
-  const fora = await notasFora();
+  const fora = A.fora;
   const ativos0 = A.players.filter((p) => p.ativo !== false);
-  const ativos = comNotaFora(ativos0, calcularCartas(ativos0, A.votes, A.conv), fora);
-  const cartas = calcularCartas(ativos, A.votes, A.conv);
+  const ativos = comNotaFora(ativos0, cartasDe(ativos0), fora);
+  const cartas = cartasDe(ativos);
   // fora: a nota de fora dos convidados do link (não estão no plantel), já feita — o moderador não lê as outras ligas.
   // emprestaveis: quem os moderadores podem pedir emprestado de outras ligas (nome, ligas e nota geral) — o moderador não lê as Contas.
   const emprestaveis = await paraEmprestar().catch(() => []);
-  await DB.setPart(K, 'dados', 'retrato', { ts: Date.now(), fora, emprestaveis, jogadores: ativos.map((p) => ({
+  await DB.setPart(K, 'dados', 'retrato', { ts: Date.now(), fora: Object.fromEntries(Object.entries(fora).map(([id, f]) => [id, f.ov])), emprestaveis, jogadores: ativos.map((p) => ({
     id: p.id, nome: p.nome, alias: p.alias || '', foto: p.fotoPropria || p.foto || '', convidado: !!p.convidado,
     notaConvidado: p.notaConvidado || null, nota100: p.nota100 ?? null, overall: cartas[p.id]?.overall ?? null, stats: cartas[p.id]?.stats || {},
     ...(p.soGR ? { soGR: true } : {}),
@@ -2668,14 +2686,14 @@ function abrirFolha(tit, html) {
 // Lista (mini-carta + nome) ou cartas; "＋ Adicionar jogador"; tocar num jogador abre a ficha (editar, carta, votos recebidos).
 function secJogadores(el) {
   const ativos = A.players.filter((p) => p.ativo !== false);
-  const cartas = calcularCartas(ativos, A.votes, A.conv);
+  const cartas = cartasDe(ativos);
   const porOvr = [...ativos].sort((a, b) => (cartas[b.id]?.overall ?? 0) - (cartas[a.id]?.overall ?? 0));
   A.plVista ||= 'lista';
   A.plBusca ??= '';
   const vista = A.plVista;
   const mini = (c) => `<span class="ovr ${tier(c?.overall)}" title="Overall${c?.posicao ? ' · posição indicativa' : ''}">${c?.overall ?? '–'}${c?.posicao ? `<small>${c.posicao}</small>` : ''}</span>`;
   const linha = (x) => `<div class="jog clic ${x.ativo === false ? 'inativo' : ''}" data-ed="${x.id}">${mini(cartas[x.id])}${foto(x)}<div class="info"><b>${esc(nomeDe(x))}</b><small>${esc(x.alcunha ? x.nome : '')}
-      ${x.convidado ? '<span class="tag">convidado</span>' : ''}${x.ativo === false ? '<span class="tag">inativo</span>' : ''}${x.nivel ? `<span class="tag">${NIVEIS.find((n) => n.v === Number(x.nivel))?.nome}</span>` : ''}${x.moderador ? '<span class="tag">🛡 moderador</span>' : ''}${cartas[x.id]?.provisoria ? '<span class="tag">provisória</span>' : cartas[x.id]?.estimada ? '<span class="tag">estimada</span>' : ''}</small></div>
+      ${x.convidado ? '<span class="tag">convidado</span>' : ''}${x.ativo === false ? '<span class="tag">inativo</span>' : ''}${x.nivel ? `<span class="tag">${NIVEIS.find((n) => n.v === Number(x.nivel))?.nome}</span>` : ''}${x.moderador ? '<span class="tag">🛡 moderador</span>' : ''}${cartas[x.id]?.provisoria ? '<span class="tag">provisória</span>' : cartas[x.id]?.estimada ? '<span class="tag">estimada</span>' : cartas[x.id]?.importada ? '<span class="tag" title="Pontuações trazidas de outra liga, até ter 5 votos nesta">🔁 importada</span>' : ''}</small></div>
       ${x.convidado ? '' : `<button class="peq ${x.moderador ? 'on' : ''}" data-mod="${x.id}" title="Moderador: faz equipas e marca o jogo" aria-label="Moderador">🛡</button>`}
       <button class="peq" data-ed="${x.id}">Editar</button></div>`;
   el.innerHTML = `
@@ -2840,12 +2858,14 @@ function fichaJogador(sec, edit, cartas) {
     const sc = sincEscolhido();
     if (sc === null) delete d.sinc;
     else if (sc) { const { foto, pessoa: _p, ...sinc } = sc; if (sinc.id) d.sinc = sinc; if (foto && !d.foto) d.foto = foto; }
+    if (!edit && sc?.pessoa) d.desde = { emprestado: sc.pessoa, ts: Date.now() };   // importado: traz a carta da outra liga
     try {
       const fl = g('f-foto').files[0];
       if (fl) d.foto = await fotoParaDataURL(fl);
       const novoId = await DB.savePlayer(d);
       // 👥 Contas: a pessoa escolhida passa a ter este jogador nesta liga; um jogador novo sem pessoa fica como pessoa nova.
       await registarPessoa(novoId, nome, sc?.pessoa, !edit && !sc?.id).catch((err) => console.error(err));
+      if (d.desde && !edit) await importarCartas().catch((err) => console.error(err));
     } catch (err) { console.error(err); e.target.disabled = false; return toast('Não deu para gravar (sem permissão?)'); }
     fechar();
     await recarregar(); toast(edit ? 'Guardado' : `${nome} adicionado ✔`); secJogadores(sec);
@@ -2874,7 +2894,7 @@ async function semearDemo() {
 async function simularJogos(n = 10) {
   const ativos = A.players.filter((p) => p.ativo !== false);
   if (ativos.length < 10) return toast('Cria primeiro os jogadores de teste');
-  const cartas = calcularCartas(ativos, A.votes, A.conv);
+  const cartas = cartasDe(ativos);
   const desvio = Object.fromEntries(ativos.map((p) => [p.id, (Math.random() - 0.5) * 20]));
   for (let k = 0; k < n; k++) {
     const ids = [...ativos].sort(() => Math.random() - 0.5).slice(0, 10).map((p) => p.id);
@@ -2965,7 +2985,7 @@ async function secSaude(el) {
 // fica fechada por baixo — o resto das estatísticas já está na Classificação pública.
 async function secEstatisticas(el) {
   const res = (await resultadosValidos()).validos.map((r) => JSON.parse(r.json || '{}'));
-  const cartas = calcularCartas(A.players.filter((p) => p.ativo !== false), A.votes, A.conv);
+  const cartas = cartasDe(A.players.filter((p) => p.ativo !== false));
   const L = Object.values(calcularElo(res.map((r) => r.jogo), cartas)).sort((a, b) => b.elo - a.elo);
   el.innerHTML = `<div class="secbar"><div><h2>Elo</h2><p class="mute">Só tu vês. A forma de cada um pelos resultados — parte da carta e mexe com os jogos.</p></div></div>
     ${L.length ? `<section class="cartao"><p class="mute" style="margin-top:0;font-size:13px">Overall 60 = 1000; 10 pontos de carta = 100 de Elo. "Forma" = quanto os jogos mexeram: ganhar contra o previsto sobe, perder desce.
@@ -3013,7 +3033,7 @@ async function secPartilhar(el) {
 // Fica em public/posicoes (só a letra da posição; o rating continua escondido). Corre quando o admin abre a app.
 async function publicarPosicoes() {
   const ativos = A.players.filter((p) => p.ativo !== false);
-  const cartas = calcularCartas(ativos, A.votes, A.conv);
+  const cartas = cartasDe(ativos);
   const pos = Object.fromEntries(ativos.filter((p) => !p.convidado && cartas[p.id]?.posicao).map((p) => [p.id, cartas[p.id].posicao]));
   const antes = (await DB.getPublic('posicoes').catch(() => null))?.pos || {};
   if (JSON.stringify(antes) === JSON.stringify(pos)) return;
@@ -3114,7 +3134,7 @@ function secEquipas(el, X = A.ctxEq) {
       <button class="prim" id="c-add" style="margin-top:8px">Adicionar e selecionar</button>
       <p class="mute">Fica guardado para reaproveitar noutros jogos.</p></details>
     <details class="opcao" id="d-emp"><summary><b>🔁 Jogador de outra liga</b> <span class="mute">(emprestado)</span></summary>
-      <p class="mute">Entra com a nota geral que tem nas outras ligas e fica com perfil próprio nesta, para votar e ver os seus jogos. Se fores moderador, o perfil é criado quando o admin abrir a app no Início.</p>
+      <p class="mute">Fica com perfil próprio nesta liga, ligado ao da outra, com a foto e as pontuações que lá tem. Valem até ter 5 votos nesta liga; depois contam só os daqui. Se fores moderador, o perfil é criado quando o admin abrir a app no Início.</p>
       <div id="emp-cx"><p class="mute">A carregar…</p></div></details>
     <details class="opcao" ${nOpc ? 'open' : ''}><summary><b>Opções (opcional)</b> ${nOpc ? `<span class="tag">${nOpc} ativas</span>` : '<span class="mute">por defeito nada</span>'}</summary>
       ${sel.length < 2 ? '<p class="mute">Seleciona primeiro os jogadores.</p>' : `
@@ -3158,7 +3178,10 @@ function secEquipas(el, X = A.ctxEq) {
         emprestado: { pessoa: x.pessoa, ts: Date.now() }, ...(x.sinc ? { sinc: x.sinc } : {}) });
       await DB.ligarPessoa(x.pessoa, id).catch(() => {});   // fica na pessoa (👥 Contas): o histórico junta-se
       // O admin cria-lhe já o perfil nesta liga; emprestado por um moderador, fica feito quando o admin abrir a app.
-      if (!(X.vivo && A.teste) && (await DB.isAdmin(await DB.user()).catch(() => false))) await promoverEmprestados().catch((e) => console.error(e));
+      if (!(X.vivo && A.teste) && (await DB.isAdmin(await DB.user()).catch(() => false))) {
+        try { await promoverEmprestados(); await importarCartas(); } catch (e) { console.error(e); }
+        if (X.admin) { await recarregar(); X = A.ctxEq = await ctxAdmin(); }
+      }
       A.sel.add(id); toast(`${x.nome} emprestado ✔`); pub(); secEquipas(el, X);
     });
   };

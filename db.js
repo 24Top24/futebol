@@ -2,7 +2,7 @@
 // Votantes não fazem login: escolhem o perfil e provam-no UMA vez com o PIN (liga o browser ao jogador).
 // Só o admin faz login (Google).
 import { FIREBASE_CONFIG, AVISOS_URL } from './config.js?v=8';
-import { cartaSemGR } from './ranking.js?v=42';
+import { cartaSemGR } from './ranking.js?v=43';
 
 // 🔔 Avisa o Worker dos avisos (v179) de que algo mudou; ele lê o estado no Firestore e decide se envia (nunca falha a app).
 const avisar = (caminho, corpo) => { if (AVISOS_URL) fetch(AVISOS_URL + caminho, { method: 'POST', body: JSON.stringify(corpo), keepalive: true }).catch(() => {}); };

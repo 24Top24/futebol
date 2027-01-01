@@ -4,8 +4,9 @@
 //                  as minhas cartas (por liga + geral), estatísticas por liga e época, criar liga e (Rui) quem pode criar.
 //  #liga=<id>    — link de convite: abre a liga; o jogador escolhe o seu nome e entra com o PIN (como sempre).
 // A liga ativa guarda-se no telemóvel (localStorage 'liga'): vazio = Futebolada semanal, '*' = todas juntas.
-import { DB, novoPin } from './db.js?v=61';
+import { DB, novoPin } from './db.js?v=62';
 import { historico } from './conquistas.js?v=6';
+import { AREAS, calcularCartas, pontosConvivio, foiImportado } from './ranking.js?v=43';
 import { LIGA_PRINCIPAL, TEMAS, aplicarTema, temaEscolhido, escolherTema, epocaAtual, epocaDoJogo, nomeEpoca, idLiga, MAX_LIGAS_EXTRA } from './ligas.js?v=4';
 
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -348,9 +349,11 @@ function definicoesLiga(el, cfg, atual, { esc, toast, refazer }) {
 // liga onde ele joga o lê; os moderadores recebem-no já aplicado, no retrato.
 // Quem é o mesmo: a conta Google (membros/ das duas ligas) ou o "sincronizar com outra liga" (players.sinc, de qualquer dos lados).
 // O admin de cada liga publica as notas da sua liga quando abre a app → <liga onde joga>/fora/{jogador}__{origem}.
+// Carta feita com os votos da própria liga (nem provisória, nem estimada, nem trazida de outra): só essas vão para outras ligas.
+export const cartaPropria = (c) => !!c && !c.provisoria && !c.estimada && !c.importada && c.overall != null;
 export async function publicarNotasFora(cartas, players) {
   const origem = DB.ligaAtual() || null, o = origem || 'fs';
-  const ov = (id) => { const c = cartas[id]; return c && !c.provisoria && !c.estimada && c.overall != null ? c.overall : null; };
+  const ov = (id) => { const c = cartas[id]; return cartaPropria(c) ? c.overall : null; };
   const alvos = new Map();   // '<liga>|<jogador lá>' → ov
   const por = (liga, player, v) => { if (v != null && player) alvos.set((liga || '') + '|' + player, v); };
   for (const p of players) if (p.sinc?.id && (p.sinc.liga || null) !== origem) por(p.sinc.liga, p.sinc.id, ov(p.id));
@@ -373,16 +376,71 @@ export async function publicarNotasFora(cartas, players) {
   }
   lsSet('fora-pub', JSON.stringify(feito));
 }
-// Nota de fora de cada jogador desta liga (média das ligas de origem). { id: ov }
-export async function notasFora() {
+// O que cada jogador desta liga traz das outras: { id: { ov, stats? } } (média das ligas de origem). O ov vem de fora/; as
+// pontuações por área de segredos/importadas (importarCartas), que só o admin da liga lê.
+const media = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+export async function notasFora(db = DB) {
   const por = {};
-  for (const f of await DB.listFora().catch(() => [])) if (typeof f.ov === 'number') (por[f.player] ||= []).push(f.ov);
-  return Object.fromEntries(Object.entries(por).map(([id, v]) => [id, Math.round(v.reduce((a, b) => a + b, 0) / v.length)]));
+  const [fora, imp] = await Promise.all([db.listFora().catch(() => []), db.getSegredo('importadas').catch(() => null)]);
+  for (const f of fora) if (typeof f.ov === 'number') (por[f.player] ||= []).push(f.ov);
+  const out = Object.fromEntries(Object.entries(por).map(([id, v]) => [id, { ov: Math.round(media(v)) }]));
+  for (const [id, ligas] of Object.entries(imp || {})) {
+    const L = Object.values(ligas || {}).filter((x) => x?.stats && typeof x.ov === 'number');
+    if (!L.length) continue;
+    const stats = {};
+    for (const a of AREAS) { const v = L.map((x) => x.stats[a.k]).filter((x) => x != null); if (v.length) stats[a.k] = media(v); }
+    out[id] = { ov: Math.round(media(L.map((x) => x.ov))), stats };
+  }
+  return out;
 }
 // Põe a nota de fora (como nota100) em quem ainda não tem carta nesta liga: convidado, ou carta provisória/estimada.
 // Com nota geral fixa (notaFixa) vale a desta liga.
-export const comNotaFora = (players, cartas, fora) => players.map((p) => fora[p.id] != null && !p.notaFixa && (p.convidado || cartas[p.id]?.provisoria || cartas[p.id]?.estimada)
-  ? { ...p, nota100: fora[p.id], fora: true } : p);
+export const comNotaFora = (players, cartas, fora) => players.map((p) => fora[p.id] != null && !p.notaFixa && (p.convidado || (cartas[p.id] && !cartaPropria(cartas[p.id])))
+  ? { ...p, nota100: fora[p.id].ov, fora: true } : p);
+
+// ---------- Carta importada (Rui, 01/01/2027) ----------
+// Quem é emprestado (ou já é uma pessoa das 👥 Contas) traz da outra liga a foto, a alcunha e as pontuações de cada área, e fica
+// ligado ao jogador de lá. Corre no admin: só quem pode ler os votos da liga de origem calcula as áreas (o Rui pode em todas; o
+// admin de uma só liga fica com a nota geral até o Rui abrir o Admin). Também apanha quem foi emprestado antes disto existir.
+// cache: as cartas de cada liga, para não as ler duas vezes. Devolve quantos jogadores mudaram.
+export async function importarCartas(lk = ligaGuardada() || 'fs', cache = {}) {
+  if (lk === TODAS) return 0;
+  const vista = (k) => DB.para(k === 'fs' ? null : k);
+  const ler = (k) => (cache[k] ||= (async () => {
+    const db = vista(k);
+    const [players, perfis, votes, jogos] = await Promise.all([db.listPlayers(), db.listPerfis().catch(() => []), db.listVotes().catch(() => null), db.listJogosPub().catch(() => null)]);
+    // sem votos ou sem jogos (sem permissão, ou a leitura falhou) não há cartas de lá: não se importa nada errado
+    const reg = (jogos || []).map((r) => { try { return JSON.parse(r.json || '{}'); } catch { return {}; } }).filter((j) => j.fase === 'fim');
+    return { players, perfis, cartas: votes && jogos ? calcularCartas(players.filter((p) => p.ativo !== false), votes, pontosConvivio(reg)) : null };
+  })());
+  const db = vista(lk), aqui = await ler(lk), pessoas = await DB.listPessoas().catch(() => []);
+  const antes = (await db.getSegredo('importadas')) || {}, imp = { ...antes };
+  let feitos = 0;
+  for (const p of aqui.players) {
+    const novo = foiImportado(p), propria = cartaPropria(aqui.cartas?.[p.id]);
+    if (p.ativo === false || (!novo && (propria || !aqui.cartas))) continue;
+    const x = pessoas.find((y) => y.ligas?.[lk] === p.id);
+    const outras = { ...(p.sinc?.id ? { [p.sinc.liga || 'fs']: p.sinc.id } : {}), ...(x?.ligas || {}) }; delete outras[lk];
+    const origens = [];
+    for (const [k, id] of Object.entries(outras)) {
+      const o = await ler(k).catch((e) => { console.error(e); return null; }), q = o?.players.find((y) => y.id === id);
+      if (!q) continue;
+      const c = o.cartas?.[id];
+      if (cartaPropria(c)) imp[p.id] = { ...imp[p.id], [k]: { ov: c.overall, stats: Object.fromEntries(AREAS.filter((a) => c.stats[a.k] != null).map((a) => [a.k, Math.round(c.stats[a.k] * 10) / 10])) } };
+      origens.push({ k, q, pf: o.perfis.find((y) => y.id === id) });
+    }
+    if (JSON.stringify(imp[p.id]) !== JSON.stringify(antes[p.id])) feitos++;
+    // Foto, alcunha e ligação: uma vez (depois disso o admin pode mudá-las). Foto '-' = pediu para não ter.
+    if (!novo || p.convidado || p.desde?.importado || !origens.length) continue;
+    const semFoto = origens.some((o) => o.pf?.foto === '-'), foto = p.foto || (semFoto ? '' : origens.map((o) => o.pf?.foto || o.q.foto).find(Boolean) || '');
+    const [al, aid] = ancora({ ...x, ligas: outras }, lk), { id, ...d } = p;
+    await db.savePlayer({ ...d, id, foto, alcunha: p.alcunha || origens.map((o) => o.pf?.alias || o.q.alcunha).find(Boolean) || '',
+      ...(!p.sinc && aid ? { sinc: { liga: al === 'fs' ? null : al, id: aid, nome: origens.find((o) => o.k === al)?.q.nome || p.nome } } : {}), desde: { ...p.desde, importado: Date.now() } });
+    feitos++;
+  }
+  if (JSON.stringify(imp) !== JSON.stringify(antes)) await db.setSegredo('importadas', imp);
+  return feitos;
+}
 
 // Histórico das outras ligas (Rui, 31/10): o perfil de um jogador traz também os jogos que a mesma pessoa fez noutras ligas
 // (sincronizado: players.sinc; ou juntado em 👥 Contas), com os ids trocados para o desta liga. Só no perfil — a classificação e
@@ -414,7 +472,7 @@ async function renomear(lk, id, nome) {
 }
 
 // ---------- 🔁 Emprestado (Rui, 31/10) ----------
-// Num jogo, um convidado pode ser alguém de outra liga: entra como convidado "emprestado", só com a nota geral que tem lá (a média,
+// Num jogo, um convidado pode ser alguém de outra liga: entra como convidado "emprestado", com a carta que tem lá (ver importarCartas; para já a nota geral, a média,
 // se tiver várias), e passa logo a jogador com perfil próprio nesta liga (Rui, 29/12: tem de poder votar nas equipas e ver os seus
 // golos e estatísticas; antes era ao 3.º jogo) — promoverEmprestados.
 // Pessoas que se podem pedir emprestadas (não estão nesta liga): { pessoa, nome, ov, sinc }. Vazio se não se pode ler a lista.
