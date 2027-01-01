@@ -1,5 +1,5 @@
-import { DB, novoToken, novoPin } from './db.js?v=62';
-import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, importarCartas, cartaPropria } from './ligas-ui.js?v=45';
+import { DB, novoToken, novoPin } from './db.js?v=63';
+import { paginaLigas, abrirConvite, ligaGuardada, TODAS, dadosTodas, espelharVoto, montarSeletorLiga, souVisitante, slugLiga, LINK_LIGA, ligaDoLink, irParaLiga, campoSinc, publicarNotasFora, notasFora, comNotaFora, registarPessoa, paginaContas, jogosDeFora, paraEmprestar, promoverEmprestados, importarCartas, cartaPropria } from './ligas-ui.js?v=46';
 import { epocasDe, filtrarEpoca, nomeEpoca, epocaAtual, aplicarTema, temaEscolhido } from './ligas.js?v=4';
 import { AREAS, NIVEIS, POSICOES, calcularCartas, foiImportado, gerarEquipas, tier, notaDe, calcularElo, aplicarForma, ajusteElo, ELO, contarConvivio, pontosConvivio, pesoVoto2, placarDe, vencedorDe, marcaDe, sortearLado, textoLado, chaveEquipas } from './ranking.js?v=43';
 import { paginaMarcador, hojeLocal, campoLados } from './marcador.js?v=28';
@@ -9,7 +9,7 @@ import { prazoVotacao, vencedora, htmlVotacao, ligarContagem } from './votoequip
 import { VOTOS_MES, mesDe, diaDoMes, mesAnterior, nomeMes as nomeMesGolo, idGolo, golosDoMes, vencedor } from './golomes.js?v=1';
 import { abrirLeitor } from './leitor.js?v=5';
 import { dnaJogo } from './conquistas.js?v=6';
-import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=3';
+import { ligarBlocoAvisos, htmlAvisoInicio, ligarAvisoInicio, refrescarAvisos, desativarAvisos } from './avisos.js?v=4';
 import { atribuirDesafios, completarDesafiosMes } from './desafios.js?v=5';
 import { lerFicheiro, zonas, ZONAS, fcMaxIdade, mediasTreinos, idadeDe, fitDeTreino, temGpsPista } from './treinos.js?v=28';
 
@@ -1940,7 +1940,7 @@ async function publicarCartasPessoais() {
         { const { id: _x, fisicoJson: _f, ...resto } = antes[p.id] || {}; await DB.setMinhaCarta(p.id, { ...resto, fisico: fisicoDe[p.id], ts: Date.now() }); }
       continue;
     }
-    const carta = { stats: c.stats, overall: c.overall, posicao: c.posicao || null, provisoria: !!c.provisoria, estimada: !!c.estimada, conhecem: c.conhecem || 0 };
+    const carta = { stats: c.stats, overall: c.overall, posicao: c.posicao || null, provisoria: !!c.provisoria, estimada: !!c.estimada, importada: !!c.importada, conhecem: c.conhecem || 0 };
     const foto = { mes, ov: c.overall, st: Object.fromEntries(AREAS.map((a) => [a.k, c.stats[a.k] != null ? Math.round(c.stats[a.k] * 10) : null])) };
     const hist = [...(antes[p.id]?.hist || [])];
     if (hist.at(-1)?.mes === mes) hist[hist.length - 1] = foto; else hist.push(foto);
@@ -2865,7 +2865,7 @@ function fichaJogador(sec, edit, cartas) {
       const novoId = await DB.savePlayer(d);
       // 👥 Contas: a pessoa escolhida passa a ter este jogador nesta liga; um jogador novo sem pessoa fica como pessoa nova.
       await registarPessoa(novoId, nome, sc?.pessoa, !edit && !sc?.id).catch((err) => console.error(err));
-      if (d.desde && !edit) await importarCartas().catch((err) => console.error(err));
+      if (d.desde && !edit) await DB.importar().then(() => importarCartas()).catch((err) => console.error(err));
     } catch (err) { console.error(err); e.target.disabled = false; return toast('Não deu para gravar (sem permissão?)'); }
     fechar();
     await recarregar(); toast(edit ? 'Guardado' : `${nome} adicionado ✔`); secJogadores(sec);
@@ -3131,10 +3131,11 @@ function secEquipas(el, X = A.ctxEq) {
       <label>Nome (ex.: Amigo do Boni)</label><input id="c-nome">
       <label>Nota provisória: <b id="c-nv">60</b>/100</label><input id="c-nota" type="range" min="0" max="100" value="60">
       <label style="margin-top:6px"><input type="checkbox" id="c-sogr" style="width:auto"> 🧤 Só joga à baliza</label>
+      <label style="margin-top:6px"><input type="checkbox" id="c-perfil" style="width:auto"> 👤 Criar o perfil deste jogador na liga <span class="mute">(fica no plantel, vota e é votado)</span></label>
       <button class="prim" id="c-add" style="margin-top:8px">Adicionar e selecionar</button>
       <p class="mute">Fica guardado para reaproveitar noutros jogos.</p></details>
     <details class="opcao" id="d-emp"><summary><b>🔁 Jogador de outra liga</b> <span class="mute">(emprestado)</span></summary>
-      <p class="mute">Fica com perfil próprio nesta liga, ligado ao da outra, com a foto e as pontuações que lá tem. Valem até ter 5 votos nesta liga; depois contam só os daqui. Se fores moderador, o perfil é criado quando o admin abrir a app no Início.</p>
+      <p class="mute">Fica com perfil próprio nesta liga, ligado ao da outra, com a foto e as pontuações que lá tem. Valem até ter 5 votos nesta liga; depois contam só os daqui.</p>
       <div id="emp-cx"><p class="mute">A carregar…</p></div></details>
     <details class="opcao" ${nOpc ? 'open' : ''}><summary><b>Opções (opcional)</b> ${nOpc ? `<span class="tag">${nOpc} ativas</span>` : '<span class="mute">por defeito nada</span>'}</summary>
       ${sel.length < 2 ? '<p class="mute">Seleciona primeiro os jogadores.</p>' : `
@@ -3171,24 +3172,34 @@ function secEquipas(el, X = A.ctxEq) {
     const L = (X.emprestaveis || (await paraEmprestar().catch(() => []))).filter((x) => !X.players.some((p) => p.emprestado?.pessoa === x.pessoa));
     g('emp-cx').innerHTML = L.length ? `<select id="emp-sel">${L.map((x, i) => `<option value="${i}">${esc(x.nome)}${x.conv ? ' (convidado)' : ''} — ${esc(x.ligas)}${x.ov != null ? ` · ${x.ov}` : ''}</option>`).join('')}</select>
       <button class="prim" id="emp-add" style="margin-top:8px">Emprestar e selecionar</button>`
-      : '<p class="mute">Não há ninguém de outras ligas para emprestar (a lista atualiza quando o admin abre a app).</p>';
+      : '<p class="mute">Não há ninguém de outras ligas para emprestar.</p>';
     g('emp-add')?.addEventListener('click', async () => {
       const x = L[Number(g('emp-sel').value)]; if (!x) return;
+      g('emp-add').disabled = true; g('emp-add').textContent = 'A trazer a carta…';
       const id = await X.addConvidado({ nome: x.nome, alcunha: '', foto: '', ativo: true, convidado: true, nota100: x.ov ?? 60, nivel: null,
         emprestado: { pessoa: x.pessoa, ts: Date.now() }, ...(x.sinc ? { sinc: x.sinc } : {}) });
       await DB.ligarPessoa(x.pessoa, id).catch(() => {});   // fica na pessoa (👥 Contas): o histórico junta-se
       // O admin cria-lhe já o perfil nesta liga; emprestado por um moderador, fica feito quando o admin abrir a app.
       if (!(X.vivo && A.teste) && (await DB.isAdmin(await DB.user()).catch(() => false))) {
-        try { await promoverEmprestados(); await importarCartas(); } catch (e) { console.error(e); }
+        await DB.importar();
+        try { await promoverEmprestados(); await importarCartas(); } catch (e) { console.error(e); }   // (se o servidor falhou)
         if (X.admin) { await recarregar(); X = A.ctxEq = await ctxAdmin(); }
-      }
-      A.sel.add(id); toast(`${x.nome} emprestado ✔`); pub(); secEquipas(el, X);
+      } else if (!(X.vivo && A.teste)) { await DB.importar(); await X.reler?.(); }
+      A.sel.add(id); toast(`${x.nome} já é jogador da liga ✔`); pub(); secEquipas(el, X);
     });
   };
   g('c-add').onclick = async () => {
     const nome = g('c-nome').value.trim();
     if (!nome) return toast('Falta o nome');
-    const id = await X.addConvidado({ nome, alcunha: '', foto: '', ativo: true, convidado: true, nota100: Number(g('c-nota').value), nivel: null, ...(g('c-sogr').checked ? { soGR: true } : {}) });
+    // Com perfil: o servidor passa-o a jogador da liga (o mesmo caminho dos emprestados; um moderador não pode criar jogadores).
+    const perfil = g('c-perfil').checked && !(X.vivo && A.teste);
+    g('c-add').disabled = true;
+    const id = await X.addConvidado({ nome, alcunha: '', foto: '', ativo: true, convidado: true, nota100: Number(g('c-nota').value), nivel: null, ...(g('c-sogr').checked ? { soGR: true } : {}), ...(perfil ? { criarPerfil: true } : {}) });
+    if (perfil) {
+      const ok = await DB.importar();
+      if (X.admin) { await recarregar(); X = A.ctxEq = await ctxAdmin(); } else await X.reler?.();
+      toast(ok ? `${nome} já é jogador da liga ✔` : `${nome} fica com perfil dentro de minutos`);
+    }
     A.sel.add(id); pub(); secEquipas(el, X);
   };
   g('s-add')?.addEventListener('click', () => {
@@ -3631,6 +3642,7 @@ async function paginaColab(K, mod = null) {
         if (teste) (A.convTeste ||= []).push({ id, ...d }); else await DB.setPart(K, 'convidados', id, d);
         Object.assign(X, await ctx()); if (mod && !teste) X.publicar({ conv: Date.now() }); return id;
       },
+      async reler() { const r = await DB.getPart(K, 'dados', 'retrato').catch(() => null); if (r?.jogadores) { retrato.jogadores = r.jogadores; retrato.fora = r.fora; } Object.assign(X, await ctx()); },
       async notaConvidado(id, n) { if (teste) return; const c = conv.find((x) => x.id === id); if (!c) return; const { id: _, convidado, ativo, ...d } = c; await DB.setPart(K, 'convidados', id, { ...d, nota100: n }); },
       // id: o moderador que refaz as equipas grava por cima do mesmo jogo (não fica um jogo em aberto a mais).
       async saveGame(g, id = novoToken(10)) {

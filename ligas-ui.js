@@ -4,7 +4,7 @@
 //                  as minhas cartas (por liga + geral), estatísticas por liga e época, criar liga e (Rui) quem pode criar.
 //  #liga=<id>    — link de convite: abre a liga; o jogador escolhe o seu nome e entra com o PIN (como sempre).
 // A liga ativa guarda-se no telemóvel (localStorage 'liga'): vazio = Futebolada semanal, '*' = todas juntas.
-import { DB, novoPin } from './db.js?v=62';
+import { DB, novoPin } from './db.js?v=63';
 import { historico } from './conquistas.js?v=6';
 import { AREAS, calcularCartas, pontosConvivio, foiImportado } from './ranking.js?v=43';
 import { LIGA_PRINCIPAL, TEMAS, aplicarTema, temaEscolhido, escolherTema, epocaAtual, epocaDoJogo, nomeEpoca, idLiga, MAX_LIGAS_EXTRA } from './ligas.js?v=4';
@@ -385,8 +385,9 @@ export async function notasFora(db = DB) {
   for (const f of fora) if (typeof f.ov === 'number') (por[f.player] ||= []).push(f.ov);
   const out = Object.fromEntries(Object.entries(por).map(([id, v]) => [id, { ov: Math.round(media(v)) }]));
   for (const [id, ligas] of Object.entries(imp || {})) {
-    const L = Object.values(ligas || {}).filter((x) => x?.stats && typeof x.ov === 'number');
+    let L = Object.values(ligas || {}).filter((x) => x?.stats && typeof x.ov === 'number');
     if (!L.length) continue;
+    if (L.some((x) => !x.prov)) L = L.filter((x) => !x.prov);   // prov: a carta de lá também é provisória ou estimada
     const stats = {};
     for (const a of AREAS) { const v = L.map((x) => x.stats[a.k]).filter((x) => x != null); if (v.length) stats[a.k] = media(v); }
     out[id] = { ov: Math.round(media(L.map((x) => x.ov))), stats };
@@ -401,7 +402,7 @@ export const comNotaFora = (players, cartas, fora) => players.map((p) => fora[p.
 // ---------- Carta importada (Rui, 01/01/2027) ----------
 // Quem é emprestado (ou já é uma pessoa das 👥 Contas) traz da outra liga a foto, a alcunha e as pontuações de cada área, e fica
 // ligado ao jogador de lá. Corre no admin: só quem pode ler os votos da liga de origem calcula as áreas (o Rui pode em todas; o
-// admin de uma só liga fica com a nota geral até o Rui abrir o Admin). Também apanha quem foi emprestado antes disto existir.
+// admin de uma só liga fica com o que o servidor trouxe). Quem faz isto na hora é o Worker (avisos-worker/src/importar.js). Também apanha quem foi emprestado antes disto existir.
 // cache: as cartas de cada liga, para não as ler duas vezes. Devolve quantos jogadores mudaram.
 export async function importarCartas(lk = ligaGuardada() || 'fs', cache = {}) {
   if (lk === TODAS) return 0;
@@ -426,7 +427,8 @@ export async function importarCartas(lk = ligaGuardada() || 'fs', cache = {}) {
       const o = await ler(k).catch((e) => { console.error(e); return null; }), q = o?.players.find((y) => y.id === id);
       if (!q) continue;
       const c = o.cartas?.[id];
-      if (cartaPropria(c)) imp[p.id] = { ...imp[p.id], [k]: { ov: c.overall, stats: Object.fromEntries(AREAS.filter((a) => c.stats[a.k] != null).map((a) => [a.k, Math.round(c.stats[a.k] * 10) / 10])) } };
+      // um importado traz a carta que tiver lá (mesmo provisória ou estimada); os outros só uma feita com votos
+      if (cartaPropria(c) || (novo && c?.overall != null && !foiImportado(q))) imp[p.id] = { ...imp[p.id], [k]: { ov: c.overall, ...(cartaPropria(c) ? {} : { prov: true }), stats: Object.fromEntries(AREAS.filter((a) => c.stats[a.k] != null).map((a) => [a.k, Math.round(c.stats[a.k] * 10) / 10])) } };
       origens.push({ k, q, pf: o.perfis.find((y) => y.id === id) });
     }
     if (JSON.stringify(imp[p.id]) !== JSON.stringify(antes[p.id])) feitos++;
@@ -811,7 +813,11 @@ async function importarJogadores(el, liga, { esc, toast, refazer }) {
   document.getElementById('imp-ok')?.addEventListener('click', async () => {
     const uid = document.getElementById('imp-pessoa').value, player = document.getElementById('imp-jog').value || null;
     const p = livres.find((x) => x.uid === uid);
-    try { await DB.importarPessoa(liga, uid, { player, nome: p?.nome }); toast(`${p?.nome || 'Jogador'} importado ✔`); refazer(); }
+    try {
+      const novo = await DB.importarPessoa(liga, uid, { player, nome: p?.nome }), x = (await DB.listPessoas().catch(() => [])).find((y) => y.uid === uid);
+      if (x && !x.ligas?.[liga]) await DB.ligarPessoa(x.id, novo).catch((e) => console.error(e));
+      await DB.importar();
+      toast(`${p?.nome || 'Jogador'} importado ✔`); refazer(); }
     catch (e) { console.error(e); toast('Não deu para importar'); }
   });
 }

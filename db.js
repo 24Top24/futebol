@@ -62,7 +62,7 @@ function demoDb() {
     usarLiga() {}, para() { return this; }, ligaAtual: () => null, async getLiga() { return null; }, async minhasLigas() { return []; }, async todasLigas() { return []; }, async importarPessoa() {}, async pessoasComConta() { return []; }, async ligasPublicas() { return []; }, async getConfigLiga() { return { nome: 'Futebolada semanal', cor: 'vermelho', publico: true, raiz: true }; }, async setConfigLiga() {}, async ligarRelogio() { throw new Error('No modo de demonstração não há relógios'); }, async listRelogios() { return []; }, async desligarRelogio() {},
     async listAutorizados() { return []; }, async autorizar() {}, async desautorizar() {}, async meuLimite() { return null; },
     async criarLiga() { throw new Error('No modo de demonstração não há ligas'); }, async pedirEntrada() { throw new Error('No modo de demonstração não há ligas'); },
-    async listPedidos() { return []; }, async aprovarPedido() {}, async recusarPedido() {}, async listMembros() { return []; }, async listFora() { return []; }, async setFora() {}, async listPessoas() { return []; }, async minhaPessoa() { return null; }, async savePessoa() {}, async apagarPessoa() {}, async ligarPessoa() {}, async novaPessoa() {}, async pinPessoa() {}, async notaPessoa() {}, async listLigacoes() { return []; }, async definirUsado() {}, async tirarMembro() {}, async setLiga() {},
+    async listPedidos() { return []; }, async aprovarPedido() {}, async recusarPedido() {}, async listMembros() { return []; }, async listFora() { return []; }, async setFora() {}, async listPessoas() { return []; }, async minhaPessoa() { return null; }, async savePessoa() {}, async apagarPessoa() {}, async ligarPessoa() {}, async novaPessoa() {}, async pinPessoa() {}, async notaPessoa() {}, async listLigacoes() { return []; }, async definirUsado() {}, async importar() { return false; }, async tirarMembro() {}, async setLiga() {},
     async mudarPin(id, pin) {
       if (!(await this.ligacaoOk(id))) throw new Error('Sem PIN');
       const h = await sha256hex(pin + id); (s.pins ||= {})[id] = { h }; s.ligacao = { player: id, h }; save();
@@ -448,7 +448,7 @@ async function fireDb() {
     // Fica a mesma pessoa (foto e nome vêm do perfil dela; a carta e os votos são desta liga) e a liga aparece-lhe na lista.
     async importarPessoa(liga, uid, { player = null, nome = '' } = {}) {
       const b = writeBatch(db), agora = Date.now();
-      if (!player) { player = novoToken(10); b.set(doc(db, 'ligas', liga, 'players', player), { nome: nome || 'Jogador', ativo: true }); }
+      if (!player) { player = novoToken(10); b.set(doc(db, 'ligas', liga, 'players', player), { nome: nome || 'Jogador', ativo: true, convidado: false, desde: { ts: agora } }); }
       b.set(doc(db, 'ligas', liga, 'membros', uid), { uid, player, ts: agora });
       b.set(doc(db, 'filiacoes', `${liga}_${uid}`), { uid, liga, player, ts: agora });
       await b.commit();
@@ -587,6 +587,12 @@ async function fireDb() {
     },
     async guardarAviso(d) { const uid = await this.uid(); await fs.setDoc(D('avisos', uid), { ...d, ts: Date.now() }); },
     async apagarAviso() { const u = await atual(); if (u) await fs.deleteDoc(D('avisos', u.uid)).catch(() => {}); },
+    // 🔁 O servidor (Worker) cria o perfil e traz a foto, o PIN e as pontuações de quem foi pedido a outra liga, seja quem for a pedir.
+    // false = não respondeu: o cron dele (de 30 em 30 min) trata disso.
+    async importar() {
+      if (!AVISOS_URL) return false;
+      try { const r = await fetch(AVISOS_URL + '/importar', { method: 'POST', body: JSON.stringify({ liga: L() }), signal: AbortSignal.timeout(20000) }); return r.ok; } catch (e) { console.error(e); return false; }
+    },
     async avisoTeste() { avisar('/teste', { liga: L(), uid: await this.uid() }); },
   };
   };
